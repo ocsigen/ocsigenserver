@@ -22,6 +22,12 @@ type target = {host : string; port : int; transport : transport}
 type conn
 (** An open connection to a target. *)
 
+val init : unit -> unit
+(** [init ()] prepares the program for connections: it ignores SIGPIPE, so
+    that a write to a closed connection fails instead of killing the process,
+    and initialises OpenSSL. {!connect} calls it; a program that connects from
+    several threads must call it before starting them. *)
+
 exception Connect_failed of string
 (** Raised by {!connect} when the TCP connection or the TLS handshake fails.
     The argument is a short, stable description of the failure. *)

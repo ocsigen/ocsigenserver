@@ -11,11 +11,13 @@ type conn = {fd : Unix.file_descr; channel : channel}
 exception Connect_failed of string
 
 (* A failed write must be reported as an error, not kill the process. *)
-let initialised =
+let initialisation =
   lazy
     ( Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
       Ssl.init ()
     )
+
+let init () = Lazy.force initialisation
 
 (* Upper bound on any single blocking operation, so that a server that
    stops answering in the middle of a TLS record or handshake cannot hang a
@@ -35,7 +37,7 @@ let tls_handshake fd ~max_version ~sni =
       raise (Connect_failed "TLS handshake failed")
 
 let connect target =
-  Lazy.force initialised;
+  init ();
   let address =
     match
       Unix.getaddrinfo target.host
