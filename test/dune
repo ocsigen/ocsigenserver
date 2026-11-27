@@ -123,6 +123,10 @@
  (deps security-tls/test.exe))
 
 (cram
+ (applies_to sample-config)
+ (deps sample-config/test.exe ../ocsigenserver.conf.sample))
+
+(cram
  (applies_to shutdown-command)
  (deps shutdown-command/test.exe))
 

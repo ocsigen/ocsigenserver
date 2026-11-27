@@ -22,7 +22,8 @@ Alternate configuration file.
 .TP
 .BR \-d ,\  \-\-daemon
 Daemon mode (detach the process).
-Implies \-s, so it needs log files or syslog.
+Implies \-s, so it needs log files or syslog, which the default
+configuration file does not set.
 The command returns once the server is initialised and listens,
 and fails with its error and exit code if it does not start.
 .TP
@@ -34,8 +35,9 @@ Specify a file where to write the PIDs of the servers.
 .TP
 .BR \-s ,\  \-\-silent
 Silent mode (error messages go in errors.log only).
-Refused when the logs go to the terminal, as in serve mode and with
-\-\-reverse\-proxy.
+Refused when the logs go to the terminal: in serve mode, with
+\-\-reverse\-proxy, and with a configuration file that gives neither
+<logdir> nor <syslog>, such as the default one.
 .TP
 .BR \-v ,\  \-\-verbose
 Verbose mode (notice).
