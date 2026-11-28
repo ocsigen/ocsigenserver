@@ -104,6 +104,9 @@ val exchange :
 
 (** {1 Rendering} *)
 
+val ending_to_string : ending -> string
+(** [ending_to_string e] is [[closed]], [[reset]], [[idle]] or [[overflow]]. *)
+
 val render : ?status_only:bool -> ?validators:bool -> outcome -> string
 (** [render outcome] is a printable rendering of [outcome] that does not
     depend on the time of the test:
@@ -111,8 +114,7 @@ val render : ?status_only:bool -> ?validators:bool -> outcome -> string
       are written [\xHH];
     - header lines [Date], [ETag] and [Last-Modified] are removed, wherever
       they appear;
-    - the last line describes {!ending}: [[closed]], [[reset]], [[idle]] or
-      [[overflow]].
+    - the last line describes {!ending}, as {!ending_to_string} does.
 
     With [~status_only:true], only the status lines ([HTTP/...]) are kept,
     followed by the ending line. With [~validators:true], the [ETag] and

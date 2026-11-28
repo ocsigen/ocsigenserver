@@ -372,7 +372,7 @@ let header_line names =
 let date_header = header_line ["date"]
 let validator_header = header_line ["etag"; "last-modified"]
 
-let ending_line = function
+let ending_to_string = function
   | Closed -> "[closed]"
   | Reset -> "[reset]"
   | Idle -> "[idle]"
@@ -386,6 +386,6 @@ let render ?(status_only = false) ?(validators = false) {received; ending} =
   in
   let lines = List.filter keep (split_lines received) in
   String.concat "" (List.map (fun line -> escape line ^ "\n") lines)
-  ^ ending_line ending ^ "\n"
+  ^ ending_to_string ending ^ "\n"
 
 let status_codes received = List.filter_map status_code (split_lines received)
