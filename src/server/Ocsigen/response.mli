@@ -70,12 +70,7 @@ val respond_error :
 val respond_file :
      ?headers:Cohttp.Header.t
   -> ?status:Http.Status.t
-  -> ?if_match:string list
-  -> ?if_unmodified_since:string
-  -> ?if_none_match:string list
-  -> ?if_modified_since:string
-  -> ?range:string
-  -> ?if_range:string
+  -> ?request:Request.t
   -> ?content_type:string
   -> string
   -> t Lwt.t
@@ -85,27 +80,28 @@ val respond_file :
     {!Ocsigen_http.Charset_mime.content_type}. An [ETag] (weak, derived from
     the file's modification time and size), a [Last-Modified] and an
     [Accept-Ranges: bytes] header are added.
-    The conditional headers of the request, when passed, are evaluated as RFC
-    9110 13.2.2 says. When [If-Match] (with the strong comparison, which the
-    weak [ETag] never passes: only ["*"] matches) or [If-Unmodified-Since] is
+    When [request] is passed, its conditional headers are evaluated as RFC
+    9110 13.2.2 says for the method that the client sent
+    ({!Request.original_meth}), even if an extension changed it, except for
+    CONNECT, OPTIONS and TRACE, which ignore them (RFC 9110 13.2.1). When
+    [If-Match] (with the strong comparison, which the weak [ETag] never
+    passes: only ["*"] matches) or [If-Unmodified-Since] is
     false, the response is [412 Precondition Failed]. When [If-None-Match]
-    (with the weak comparison) or [If-Modified-Since] (ignored if its date is
-    in the future) is false, the response is [304 Not Modified] with an empty
-    body. [if_match] and [if_none_match] are given as the lines of the header
-    field (see {!Ocsigen_http.Header.Entity_tag.parse_list}). Pass the
-    conditional headers only for a GET or HEAD request whose response is a
-    success: for other methods, a false [If-None-Match] calls for 412 rather
-    than 304, and the preconditions do not apply to an error page (RFC 9110
-    13.2.1).
-    If a [range] (the [Range] header) is passed and satisfiable, a single byte
-    range is returned as [206 Partial Content] with a [Content-Range] header
-    (RFC 9110 14); an unsatisfiable range gives [416]. A passed [if_range] (the
-    [If-Range] header) must be the [Last-Modified] date, unchanged for at
-    least a second, for the range to be honoured: [If-Range] calls for a strong
-    comparison, which the weak [ETag] never passes (RFC 9110 13.1.5). Pass
-    [range] and [if_range] only for a GET request: ranges are not defined for
-    other methods, and a HEAD request gets the header section of the whole
-    file (RFC 9110 14.2). *)
+    (with the weak comparison) is false, the response is [304 Not Modified]
+    with an empty body for a GET or HEAD request, and [412] for another
+    method. [If-Modified-Since] applies to GET and HEAD only, and is ignored
+    if its date is in the future: when it is false, the response is [304].
+    A date with an invalid value is ignored, and so are [If-Unmodified-Since],
+    [If-Modified-Since] and [Range] when they are written on several lines.
+    For a GET request, a satisfiable [Range] gives a single byte range, as
+    [206 Partial Content] with a [Content-Range] header (RFC 9110 14), and an
+    unsatisfiable one gives [416]. The [If-Range] header, if any, must be the
+    [Last-Modified] date, unchanged for at least a second, and written on a
+    single line, for the range to be honoured: [If-Range] calls for a strong
+    comparison, which the weak [ETag] never passes (RFC 9110 13.1.5). A HEAD
+    request gets the header section of the whole file (RFC 9110 14.2).
+    Do not pass [request] for an error page: the preconditions and the range
+    of a request apply only to a successful response (RFC 9110 13.2.1). *)
 
 val update :
      ?response:Cohttp.Response.t
