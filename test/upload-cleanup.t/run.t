@@ -147,8 +147,37 @@ without a file is accepted:
   $ curl --unix-socket local.sock -s -o /dev/null -w '%{http_code}\n' \
   >   -F f=value http://x/forbidden
   200
+
+A file input left empty, which browsers send with an empty file name and no
+content, is dropped there, as if it were not in the form. With some content,
+it is a file. empty_file sends such an input after a field, to the path given
+as first argument, with the content given as second argument:
+
+  $ empty_file () {
+  >   printf %b "--B\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n$2\r\n--B--\r\n" \
+  >   | curl --unix-socket local.sock -s -w '%{http_code}\n' --data-binary @- \
+  >       -H 'Content-Type: multipart/form-data; boundary=B' "http://x/$1"
+  > }
+  $ empty_file forbidden ''
+  x=1
+  200
+  $ empty_file forbidden 'some content'
+  Error: Forbidden403
+
+Each refused request is logged once:
+
   $ grep -o 'A request sent a file where uploads are forbidden.*' server.log
   A request sent a file where uploads are forbidden (see the <uploaddir> configuration option)
   A request sent a file where uploads are forbidden (see the <uploaddir> configuration option)
+  A request sent a file where uploads are forbidden (see the <uploaddir> configuration option)
+
+With an upload directory, such an input gives an empty file, removed after
+the request:
+
+  $ empty_file '' ''
+  x=1
+  f  true
+  200
+  $ ls uploads
 
   $ stop_server $SERVER_PID

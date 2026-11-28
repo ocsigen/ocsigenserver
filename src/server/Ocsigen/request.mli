@@ -88,7 +88,8 @@ val files :
     [max_size] bytes each. With [None] as [upload_dir], uploads are forbidden:
     a body that holds a file makes the promise fail with
     {!Multipart.Ocsigen_upload_forbidden}, which the server answers with
-    [403 Forbidden]. *)
+    [403 Forbidden]. A file input left empty, which browsers send with an
+    empty file name and no content, is not a file there: it is dropped. *)
 
 val post_params :
   t -> string option -> Int64.t option -> (string * string) list Lwt.t option
