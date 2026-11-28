@@ -73,6 +73,8 @@ let errmsg = function
         | context -> context ^ ": " ^ Unix.error_message error
         )
       , 9 )
+  (* The message of the system, such as "file: No such file or directory". *)
+  | Sys_error msg -> msg, 9
   | Ssl.Private_key_error msg -> "bad password: " ^ msg, 10
   | Config.Config_file_error msg | Extensions.Error_in_config_file msg ->
       "Error in configuration file: " ^ msg, 50

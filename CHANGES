@@ -678,6 +678,9 @@ Bug fixes:
    of Findlib, and a path removed from the file is no longer searched (a
    package that Findlib already found there stays known). A reload that
    fails puts back the paths of the previous reading.
+ * An error of the system (Sys_error) that stops the server is reported in
+   plain words, with exit code 9 like Unix errors, instead of
+   "Uncaught exception: Sys_error(...)" with exit code 100.
 
 ==== 8.0.0 (2026-09-24) ===
 
