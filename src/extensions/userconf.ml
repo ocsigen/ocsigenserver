@@ -30,20 +30,20 @@ let err_500 =
   Ocsigen.Extensions.Ext_stop_site
     (Ocsigen_cookie_map.empty, `Internal_server_error)
 
-let handle_parsing_error {Ocsigen.Extensions.request_info; _} = function
+(* The log gives the path only: the query string may hold private data. *)
+let handle_parsing_error {Ocsigen.Extensions.request_info; _} =
+  let path = "/" ^ Ocsigen.Request.path_string request_info in
+  function
   | Ocsigen.Extensions.Error_in_config_file s
   | Ocsigen.Config.Config_file_error s ->
       Logs.err ~src:section (fun fmt ->
-          fmt "Syntax error in userconf configuration file for url %s: %s"
-            (Uri.to_string (Ocsigen.Request.uri request_info))
+          fmt "Syntax error in userconf configuration file for path %s: %s" path
             s
       );
       Lwt.return err_500
   | Ocsigen.Extensions.Error_in_user_config_file s ->
       Logs.err ~src:section (fun fmt ->
-          fmt "Unauthorized option in user configuration for url %s: %s"
-            (Uri.to_string (Ocsigen.Request.uri request_info))
-            s
+          fmt "Unauthorized option in user configuration for path %s: %s" path s
       );
       Lwt.return err_500
   | e -> Lwt.fail e

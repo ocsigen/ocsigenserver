@@ -49,11 +49,11 @@ that the server cannot parse, or that sets an option refused to users, gets a
   $ get '~dave/a.txt'
   500
   $ errors
-  ocsigen:ext:userconf: [ERROR] Syntax error in userconf configuration file for url a.txt: Wrong value "sometimes" for option "followsymlinks"
+  ocsigen:ext:userconf: [ERROR] Syntax error in userconf configuration file for path /a.txt: Wrong value "sometimes" for option "followsymlinks"
   $ get '~erin/a.txt'
   500
   $ errors
-  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for url a.txt: Cannot specify value 'always' for option 'followsymlinks' in userconf files
+  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for path /a.txt: Cannot specify value 'always' for option 'followsymlinks' in userconf files
 
 A user cannot forward requests, which would reach the services that only the
 server can reach, nor make the server trust the X-Forwarded-For and
@@ -62,12 +62,12 @@ X-Forwarded-Proto headers, which any client can send:
   $ get '~bob/x'
   500
   $ errors
-  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for url x: <revproxy> is not allowed in user configuration files
+  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for path /x: <revproxy> is not allowed in user configuration files
   $ get '~carol/a.txt'
   500
   $ errors
-  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for url a.txt: <allow-forward-for/> is not allowed in user configuration files
+  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for path /a.txt: <allow-forward-for/> is not allowed in user configuration files
   $ get '~frank/a.txt'
   500
   $ errors
-  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for url a.txt: <allow-forward-proto/> is not allowed in user configuration files
+  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for path /a.txt: <allow-forward-proto/> is not allowed in user configuration files
