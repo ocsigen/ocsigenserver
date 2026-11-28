@@ -63,6 +63,21 @@ val framing : string -> framing
     method is not known, so the response to a HEAD request is complete only
     when as many bytes as its Content-Length follow it. *)
 
+type http_response =
+  { status : int
+  ; headers : (string * string) list
+        (** In the order received, without the whitespace around values. *)
+  ; body : string  (** Without the chunked coding. *)
+  }
+
+val responses : ?closed:bool -> string -> http_response list * string
+(** [responses received] is the list of the complete responses at the start
+    of [received], 1xx ones included, framed as {!framing} says, and the bytes
+    that follow them. With [~closed:true], meaning that the server closed the
+    connection after [received], a response that has neither Content-Length
+    nor the chunked coding takes the rest of [received] as its content, as
+    does the response with status 101. *)
+
 val receive :
      ?first_byte:float
   -> ?idle:float
