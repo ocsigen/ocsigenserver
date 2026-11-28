@@ -80,6 +80,8 @@ Multiple extension tags can be specified. Both the default attribute and extensi
 
 Staticmod gives the charset of a file in its `Content-Type` for text and XML types (`text/*`, `*/xml`, `*+xml`). Eliom uses the `default` attribute as the charset of its pages.
 
+Browsers give this charset precedence over the `<meta charset>` of an HTML page and over the encoding of an XML declaration. For files in an encoding other than the default one, give theirs with a rule, or an empty value (`value=""`) to send no charset. `charset=""` on a `<host>` or a `<site>` sends no charset by default. This also removes the charset of the Eliom pages of that `<host>` or `<site>`: on a host with Eliom pages, use rules for the extensions of the static files, or put `charset=""` on a `<site>` around the `<static>` only, at a path without Eliom pages.
+
 ### Content-type
 
 The content-type for the files sent by the server can be specified using the tag
@@ -92,6 +94,8 @@ The content-type for the files sent by the server can be specified using the tag
 </contenttype>
 ```
 The options are similar to the ones for the `charset` tag.
+
+A `value` can carry parameters after the type, as in `value="text/plain; charset=iso-8859-1"`. A type that has a `charset` parameter keeps it: the `<charset>` rules do not add another one.
 
 These rules come first; then come the `<mimefile>` of the [configuration](./config.md), the built-in table of the `magic-mime` library, and last the `default` attribute.
 

@@ -580,7 +580,7 @@ A file associating file name extensions to their MIME type, in the format of `/e
 ```
 <mimefile>/etc/mime.types</mimefile>
 ```
-Staticmod takes the `Content-Type` of a file from the `<contenttype>` rules of [Extendconfiguration](./extendconfiguration.md), then from this file, then from the built-in table of the `magic-mime` library, and last from the default type, `application/octet-stream`. The file is read when the first file is served after the server starts or reloads its configuration.
+Staticmod takes the `Content-Type` of a file from the `<contenttype>` rules of [Extendconfiguration](./extendconfiguration.md), then from this file, then from the built-in table of the `magic-mime` library, and last from the default type, `application/octet-stream`. The file is read when the server starts, and again each time it reloads its configuration. If it cannot be read, an error is logged, and the types come from the other sources.
 
 #### `<debugmode/>` : Debug mode for applications
 
@@ -1373,6 +1373,8 @@ Multiple extension tags can be specified. Both the default attribute and extensi
 
 Staticmod gives the charset of a file in its `Content-Type` for text and XML types (`text/*`, `*/xml`, `*+xml`). Eliom uses the `default` attribute as the charset of its pages.
 
+Browsers give this charset precedence over the `<meta charset>` of an HTML page and over the encoding of an XML declaration. For files in an encoding other than the default one, give theirs with a rule, or an empty value (`value=""`) to send no charset. `charset=""` on a `<host>` or a `<site>` sends no charset by default. This also removes the charset of the Eliom pages of that `<host>` or `<site>`: on a host with Eliom pages, use rules for the extensions of the static files, or put `charset=""` on a `<site>` around the `<static>` only, at a path without Eliom pages.
+
 ### Content-type
 
 The content-type for the files sent by the server can be specified using the tag
@@ -1385,6 +1387,8 @@ The content-type for the files sent by the server can be specified using the tag
 </contenttype>
 ```
 The options are similar to the ones for the `charset` tag.
+
+A `value` can carry parameters after the type, as in `value="text/plain; charset=iso-8859-1"`. A type that has a `charset` parameter keeps it: the `<charset>` rules do not add another one.
 
 These rules come first; then come the `<mimefile>` of the [configuration](./config.md), the built-in table of the `magic-mime` library, and last the `default` attribute.
 
@@ -6241,7 +6245,7 @@ Parsing of a file containing mime associations, such as /etc/mime.types
 ```ocaml
 val set_mime_file : string option -> unit
 ```
-`set_mime_file file` sets the mime.types file whose types come after the rules (see [`find_mime`](./#val-find_mime)), or none. The file is read at the next call of [`find_mime`](./#val-find_mime). There is none by default.
+`set_mime_file file` sets the mime.types file whose types come after the rules (see [`find_mime`](./#val-find_mime)), or none. The file is read at the next call of [`load_mime_file`](./#val-load_mime_file) or [`find_mime`](./#val-find_mime). There is none by default.
 
 ```ocaml
 val mime_file : unit -> string option
@@ -6249,9 +6253,14 @@ val mime_file : unit -> string option
 `mime_file ()` is the file that [`set_mime_file`](./#val-set_mime_file) sets.
 
 ```ocaml
+val load_mime_file : unit -> unit
+```
+`load_mime_file ()` reads the file that [`set_mime_file`](./#val-set_mime_file) sets, unless it has been read since. When it cannot be read, an error is logged, and the file gives no types. The server calls it once its logs are open and its hosts are set, at start-up and at each reload of its configuration: an error is then reported at once, and the file is not read while a request is served.
+
+```ocaml
 val find_mime : file -> mime_assoc -> string
 ```
-`find_mime file assoc` is the MIME type of `file`: the one of the first rule of `assoc` that matches `file` (its extension, its name or a regular expression), else the one of the mime.types file of [`set_mime_file`](./#val-set_mime_file), else the one of the built-in table of the `magic-mime` library, else the default type of `assoc`.
+`find_mime file assoc` is the MIME type of `file`: the one of the first rule of `assoc` that matches `file` (its extension, its name or a regular expression), else the one of the mime.types file of [`set_mime_file`](./#val-set_mime_file), else the one of the built-in table of the `magic-mime` library (from the extension, or from the name of some files, such as `README`), else the default type of `assoc`.
 
 ```ocaml
 val content_type : 
@@ -6260,7 +6269,7 @@ val content_type :
   file ->
   string
 ```
-`content_type ~mime_assoc ~charset_assoc file` is the value of the `Content-Type` header for `file`: its MIME type, followed by its charset for text and XML types, when `charset_assoc` gives one.
+`content_type ~mime_assoc ~charset_assoc file` is the value of the `Content-Type` header for `file`: its MIME type, followed by its charset for text and XML types, when `charset_assoc` gives one and the type has no charset parameter yet.
 
 ```ocaml
 val default_mime : mime_assoc -> mime_type
@@ -7831,7 +7840,7 @@ Parsing of a file containing mime associations, such as /etc/mime.types
 ```ocaml
 val set_mime_file : string option -> unit
 ```
-`set_mime_file file` sets the mime.types file whose types come after the rules (see [`find_mime`](./#val-find_mime)), or none. The file is read at the next call of [`find_mime`](./#val-find_mime). There is none by default.
+`set_mime_file file` sets the mime.types file whose types come after the rules (see [`find_mime`](./#val-find_mime)), or none. The file is read at the next call of [`load_mime_file`](./#val-load_mime_file) or [`find_mime`](./#val-find_mime). There is none by default.
 
 ```ocaml
 val mime_file : unit -> string option
@@ -7839,9 +7848,14 @@ val mime_file : unit -> string option
 `mime_file ()` is the file that [`set_mime_file`](./#val-set_mime_file) sets.
 
 ```ocaml
+val load_mime_file : unit -> unit
+```
+`load_mime_file ()` reads the file that [`set_mime_file`](./#val-set_mime_file) sets, unless it has been read since. When it cannot be read, an error is logged, and the file gives no types. The server calls it once its logs are open and its hosts are set, at start-up and at each reload of its configuration: an error is then reported at once, and the file is not read while a request is served.
+
+```ocaml
 val find_mime : file -> mime_assoc -> string
 ```
-`find_mime file assoc` is the MIME type of `file`: the one of the first rule of `assoc` that matches `file` (its extension, its name or a regular expression), else the one of the mime.types file of [`set_mime_file`](./#val-set_mime_file), else the one of the built-in table of the `magic-mime` library, else the default type of `assoc`.
+`find_mime file assoc` is the MIME type of `file`: the one of the first rule of `assoc` that matches `file` (its extension, its name or a regular expression), else the one of the mime.types file of [`set_mime_file`](./#val-set_mime_file), else the one of the built-in table of the `magic-mime` library (from the extension, or from the name of some files, such as `README`), else the default type of `assoc`.
 
 ```ocaml
 val content_type : 
@@ -7850,7 +7864,7 @@ val content_type :
   file ->
   string
 ```
-`content_type ~mime_assoc ~charset_assoc file` is the value of the `Content-Type` header for `file`: its MIME type, followed by its charset for text and XML types, when `charset_assoc` gives one.
+`content_type ~mime_assoc ~charset_assoc file` is the value of the `Content-Type` header for `file`: its MIME type, followed by its charset for text and XML types, when `charset_assoc` gives one and the type has no charset parameter yet.
 
 ```ocaml
 val default_mime : mime_assoc -> mime_type

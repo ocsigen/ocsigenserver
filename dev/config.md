@@ -368,7 +368,7 @@ A file associating file name extensions to their MIME type, in the format of `/e
 ```
 <mimefile>/etc/mime.types</mimefile>
 ```
-Staticmod takes the `Content-Type` of a file from the `<contenttype>` rules of [Extendconfiguration](./extendconfiguration.md), then from this file, then from the built-in table of the `magic-mime` library, and last from the default type, `application/octet-stream`. The file is read when the first file is served after the server starts or reloads its configuration.
+Staticmod takes the `Content-Type` of a file from the `<contenttype>` rules of [Extendconfiguration](./extendconfiguration.md), then from this file, then from the built-in table of the `magic-mime` library, and last from the default type, `application/octet-stream`. The file is read when the server starts, and again each time it reloads its configuration. If it cannot be read, an error is logged, and the types come from the other sources.
 
 #### `<debugmode/>` : Debug mode for applications
 
