@@ -736,6 +736,9 @@ If your configuration is complex, it is recommended to split the configuration f
 {v
 <extconf dir="..."/>
 v}
+
+A file of the directory that cannot be opened or parsed (not well-formed XML, rejected by its DTD, or not an [<ocsigen><server>] document), and a directory that cannot be read, are logged as errors and left out: the server starts, or reloads, without them. An error in what [<server>] contains, such as an unknown tag, is handled like an error in the main configuration file: it stops the server at start-up, and makes a reload fail.
+
 {2 Loading extensions and libraries}
 
 {3 [<extension>] : Loading extensions and libraries}

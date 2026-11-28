@@ -678,6 +678,11 @@ Bug fixes:
    of Findlib, and a path removed from the file is no longer searched (a
    package that Findlib already found there stays known). A reload that
    fails puts back the paths of the previous reading.
+ * The errors of <extconf> no longer show the name of an OCaml exception: an
+   unreadable file, or a directory that cannot be read, is reported in
+   plain words. A system error while applying such a file is no longer
+   ignored (it also left out the hosts of the other files of the directory):
+   it is reported like an error in the main file.
  * An error of the system (Sys_error) that stops the server is reported in
    plain words, with exit code 9 like Unix errors, instead of
    "Uncaught exception: Sys_error(...)" with exit code 100.
