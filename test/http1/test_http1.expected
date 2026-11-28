@@ -66,6 +66,17 @@ HTTP/1.1 http://example.org/, (no field): missing Host
 "X-A: a\nb": false
 "X-A: a\027b": false
 "X-A: a\127b": false
+== header_error
+"(no field)": valid
+"X-A: a b\tc\233~ | !#$%&'*+-.^_`|~09: 1": valid
+": 1": the header name "" is not a token
+"X A: 1": the header name "X A" is not a token
+"X:A: 1": the header name "X:A" is not a token
+"X\233: 1": the header name "X\233" is not a token
+"X-A: a\000b": the value of header X-A has a forbidden character
+"X-A: a\127b": the value of header X-A has a forbidden character
+"X-A: a\rb": the value of header X-A has a forbidden character
+"X-A: ok | X-B: a\nb | X C: 1": the value of header X-B has a forbidden character
 == request_method
 "GET": "GET"
 "PROPFIND": "PROPFIND"

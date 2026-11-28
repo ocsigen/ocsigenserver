@@ -92,6 +92,27 @@ let () =
   show_field_values ["X-A", "a\x1bb"];
   show_field_values ["X-A", "a\x7fb"]
 
+let show_header_error fields =
+  Printf.printf "%S: %s\n" (fields_text fields)
+    ( match Ocsigen_http.Http1.header_error (Http.Header.of_list fields) with
+    | Some reason -> reason
+    | None -> "valid"
+    )
+
+let () =
+  print_endline "== header_error";
+  show_header_error [];
+  show_header_error ["X-A", "a b\tc\xe9~"; "!#$%&'*+-.^_`|~09", "1"];
+  show_header_error ["", "1"];
+  show_header_error ["X A", "1"];
+  show_header_error ["X:A", "1"];
+  show_header_error ["X\xe9", "1"];
+  show_header_error ["X-A", "a\000b"];
+  show_header_error ["X-A", "a\x7fb"];
+  show_header_error ["X-A", "a\rb"];
+  (* The first field that cannot be sent is the one reported. *)
+  show_header_error ["X-A", "ok"; "X-B", "a\nb"; "X C", "1"]
+
 let show_method meth =
   Printf.printf "%S: %s\n"
     (Http.Method.to_string meth)

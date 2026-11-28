@@ -198,6 +198,23 @@ let gen dir = function
                 Cohttp.Header.remove h Ocsigen_http.Header.Name.(to_string host)
             and body, body_failure = tracked (Ocsigen.Request.body request_info)
             and meth = Ocsigen.Request.meth request_info in
+            (* [bad_gateway problem reason] logs [problem] with the target and
+                [reason], and answers 502. The target is logged without the
+                path and query of its URL, which may carry data that do not
+                belong in the logs. *)
+            let bad_gateway problem reason =
+              let server =
+                Uri.make ?scheme:(Uri.scheme target) ?host:(Uri.host target)
+                  ?port:(Uri.port target) ()
+              in
+              Logs.err ~src:section (fun f ->
+                  f "%s from %s: %s" problem (Uri.to_string server) reason
+              );
+              Lwt.fail
+                (Ocsigen.Extensions.Ocsigen_http_error
+                   (Ocsigen_cookie_map.empty, `Bad_gateway)
+                )
+            in
             (* An error while reading the body of the request comes from the
                 client (body too large, cut short, too slow), and the server
                 answers it as such. Whatever else goes wrong with the target
@@ -215,24 +232,24 @@ let gen dir = function
                 match body_failure (), exn with
                 | Some exn, _ | None, (Lwt.Canceled as exn) -> Lwt.reraise exn
                 | None, exn ->
-                    (* Not the path and query, which may carry data that
-                         do not belong in the logs. *)
-                    let server =
-                      Uri.make ?scheme:(Uri.scheme target)
-                        ?host:(Uri.host target) ?port:(Uri.port target) ()
-                    in
-                    Logs.err ~src:section (fun fmt ->
-                        fmt "Cannot get a response from %s: %s"
-                          (Uri.to_string server) (Printexc.to_string exn)
-                    );
-                    Lwt.fail
-                      (Ocsigen.Extensions.Ocsigen_http_error
-                         (Ocsigen_cookie_map.empty, `Bad_gateway)
-                      )
+                    bad_gateway "Cannot get a response" (Printexc.to_string exn)
               )
-            >|= fun ((response, body), release) ->
-            Ocsigen.Response.of_cohttp ~release
-              (forwarded_response response, body)
+            >>= fun ((response, body), release) ->
+            let response =
+              Ocsigen.Response.of_cohttp ~release
+                (forwarded_response response, body)
+            in
+            (* A header that cannot be sent to the client is the fault of the
+                target, not of this server, which would otherwise answer
+                500. *)
+            match
+              Ocsigen_http.Http1.header_error
+                (Cohttp.Response.headers (Ocsigen.Response.response response))
+            with
+            | None -> Lwt.return response
+            | Some reason ->
+                Ocsigen.Response.Body.release (Ocsigen.Response.body response)
+                >>= fun () -> bad_gateway "Invalid response" reason
           in
           Lwt.return @@ Ocsigen.Extensions.Ext_found do_request
         )

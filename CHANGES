@@ -545,7 +545,9 @@ Bug fixes:
    <maxconnected> while it waits for a new one.
  * Revproxy answers 502 Bad Gateway, instead of 500, when it gets no response
    from its target (refused connection, unknown name, TLS failure, connection
-   closed). The error log gives the target server and the reason.
+   closed), or a response with a header that cannot be written as it is (see
+   the security entry on headers below). The error log gives the target
+   server and the reason.
  * Errors that the client only sees as a generic status are now logged above
    the debug level: an internal error (500) as an error, a file the server
    cannot read (403) as a warning, and a bad or too long request as

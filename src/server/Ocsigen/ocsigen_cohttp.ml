@@ -35,7 +35,6 @@ exception Ocsigen_is_dir of (Request.t -> Uri.t)
    response is checked before it is sent, and replaced by an error if
    something cannot be written. *)
 module Field_check = struct
-  let is_tchar = Ocsigen_http.Http1.is_tchar
   let is_field_value_char = Ocsigen_http.Http1.is_field_value_char
 
   (* Cookie names are not always tokens: those of Eliom contain the path of
@@ -45,16 +44,6 @@ module Field_check = struct
     | c -> is_field_value_char c
 
   let is_cookie_value_char c = c <> ';' && is_field_value_char c
-
-  let header_error headers =
-    Cohttp.Header.to_list headers
-    |> List.find_map (fun (name, value) ->
-        if name = "" || not (String.for_all is_tchar name)
-        then Some (Printf.sprintf "the header name %S is not a token" name)
-        else if not (String.for_all is_field_value_char value)
-        then Some ("the value of header " ^ name ^ " has a forbidden character")
-        else None
-    )
 
   let cookie_error cookies =
     Ocsigen_cookie_map.Map_path.to_seq cookies
@@ -86,7 +75,8 @@ module Field_check = struct
      private. *)
   let response_error response =
     match
-      header_error (Cohttp.Response.headers (Response.response response))
+      Ocsigen_http.Http1.header_error
+        (Cohttp.Response.headers (Response.response response))
     with
     | Some _ as e -> e
     | None -> cookie_error (Response.cookies response)
