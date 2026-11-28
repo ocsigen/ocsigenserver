@@ -116,6 +116,16 @@ let is_tchar = function
       true
   | _ -> false
 
+let header_error headers =
+  Http.Header.to_list headers
+  |> List.find_map (fun (name, value) ->
+      if name = "" || not (String.for_all is_tchar name)
+      then Some (Printf.sprintf "the header name %S is not a token" name)
+      else if not (String.for_all is_field_value_char value)
+      then Some ("the value of header " ^ name ^ " has a forbidden character")
+      else None
+  )
+
 let request_method = function
   | `Other name ->
       let length = String.length name in

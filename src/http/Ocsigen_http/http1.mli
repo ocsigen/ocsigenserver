@@ -29,6 +29,13 @@ val valid_field_values : Http.Header.t -> bool
     control character other than a horizontal tab (RFC 9110, section 5.5).
     NUL, CR and LF in particular must be rejected. *)
 
+val header_error : Http.Header.t -> string option
+(** [header_error headers] is [Some reason] if a field of [headers] cannot be
+    sent: its name is not a token (see {!is_tchar}) or its value has a
+    character that {!is_field_value_char} rejects. [reason] is about the first
+    such field, for the logs: it gives the name of the field, not its value,
+    which may be private. It is [None] if all the fields are valid. *)
+
 val request_method : Http.Method.t -> Http.Method.t option
 (** [request_method meth] is the method of a request that cohttp read with
     the method [meth], or [None] if it is not a valid token. Cohttp does not
