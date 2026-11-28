@@ -195,6 +195,35 @@ to its end, which never comes:
   $ grep -c '/endless' raw.log
   2
 
+A response of the target with a header field that cannot be sent, whose name
+is not a token or whose value has a control character, gets a 502, as from
+other reverse proxies. The error log names the field, not its value:
+
+  $ for path in bad-value bad-name; do
+  >   curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 \
+  >     http://127.0.0.1:$PORT7/$path
+  > done
+  502
+  502
+  $ grep -o 'Invalid response from.*' proxy-raw.log | sed "s/:$PORT3/:RAW_PORT/"
+  Invalid response from http://127.0.0.1:RAW_PORT: the value of header X-Bad has a forbidden character
+  Invalid response from http://127.0.0.1:RAW_PORT: the header name "X(Bad)" is not a token
+
+The connection to the target is closed at once, instead of when the client
+leaves: the target, which serves one connection at a time, answers the next
+request of the client on the same connection:
+
+  $ curl -s -o /dev/null -o /dev/null -w '%{http_code}\n' --max-time 10 \
+  >   http://127.0.0.1:$PORT7/endless-bad-header \
+  >   http://127.0.0.1:$PORT7/length
+  502
+  200
+  $ for _ in $(seq 1 50); do
+  >   grep -q '/endless-bad-header' raw.log && break; sleep 0.1
+  > done
+  $ grep '/endless-bad-header' raw.log
+  /endless-bad-header: connection closed
+
 The proxy configured in a file reads at most 1000 bytes of a request body
 (<maxrequestbodysize>). A larger body gets a 413, whether its length is
 announced or not, and the proxy keeps serving the next requests:

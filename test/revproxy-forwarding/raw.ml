@@ -1,9 +1,10 @@
 (* An upstream server for the reverse proxy tests, on the port given as
    argument, that answers
    with raw responses, which Ocsigen Server would not send, then closes the
-   connection. It serves one connection at a time. For /endless, it sends a
-   body that does not end, until the connection is closed from the other side,
-   and then says so on its standard output. *)
+   connection. It serves one connection at a time. For /endless and
+   /endless-bad-header, it sends a body that does not end, until the
+   connection is closed from the other side, and then says so on its standard
+   output. *)
 
 let responses =
   [ ( "/http-1.0"
@@ -16,23 +17,36 @@ let responses =
        body ended by the connection\n" )
   ; ( "/length"
     , "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\n\r\nok\n" )
+  ; ( "/bad-value"
+    , "HTTP/1.1 200 OK\r\n\
+       Connection: close\r\n\
+       X-Bad: a\001b\r\n\
+       Content-Length: 3\r\n\
+       \r\n\
+       ok\n" )
+  ; ( "/bad-name"
+    , "HTTP/1.1 200 OK\r\n\
+       Connection: close\r\n\
+       X(Bad): 1\r\n\
+       Content-Length: 3\r\n\
+       \r\n\
+       ok\n" )
   ]
 
 let rec skip_headers ic =
   match input_line ic with "" | "\r" -> () | _ -> skip_headers ic
 
-let endless oc =
+let endless ~path ~headers oc =
   output_string oc
-    "HTTP/1.1 200 OK\r\n\
-     Connection: close\r\n\
-     Content-Length: 1000000000000\r\n\
-     \r\n";
+    ("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1000000000000\r\n"
+   ^ headers ^ "\r\n"
+    );
   let chunk = String.make 65536 'a' in
   ( try
       while true do
         output_string oc chunk; flush oc
       done
-    with Sys_error _ -> print_endline "/endless: connection closed"
+    with Sys_error _ -> print_endline (path ^ ": connection closed")
   );
   close_out_noerr oc
 
@@ -45,7 +59,8 @@ let answer fd =
   in
   skip_headers ic;
   match path with
-  | "/endless" -> endless oc
+  | "/endless" -> endless ~path ~headers:"" oc
+  | "/endless-bad-header" -> endless ~path ~headers:"X-Bad: a\001b\r\n" oc
   | _ ->
       output_string oc
         (Option.value ~default:"HTTP/1.0 404 Not Found\r\n\r\n"
