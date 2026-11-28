@@ -61,7 +61,17 @@ exception Truncated_body
 val body : t -> Cohttp_lwt.Body.t
 val address : t -> Config.Socket_type.t
 val host : t -> string option
+
 val meth : t -> Cohttp.Code.meth
+(** [meth r] is the method of [r], which {!update} may change. *)
+
+val original_meth : t -> Cohttp.Code.meth
+(** [original_meth r] is the method of the request that the client sent.
+    Unlike {!meth}, {!update} does not change it: Eliom, for instance, takes
+    a HEAD request as a GET. The response still answers the original method,
+    which decides how the preconditions and the range of the request apply
+    (see [Response.respond_file]). *)
+
 val port : t -> int
 val ssl : t -> bool
 val version : t -> Cohttp.Code.version

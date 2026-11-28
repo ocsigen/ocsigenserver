@@ -71,6 +71,7 @@ type t =
   ; r_forward_ip : string list
   ; r_uri : uri
   ; r_meth : Cohttp.Code.meth
+  ; r_original_meth : Cohttp.Code.meth
   ; r_encoding : Cohttp.Transfer.encoding
   ; r_version : Cohttp.Code.version
   ; r_headers : Cohttp.Header.t
@@ -107,6 +108,7 @@ let make
   ; r_uri = make_uri (Cohttp.Request.uri request)
   ; r_encoding = Cohttp.Request.encoding request
   ; r_meth = Cohttp.Request.meth request
+  ; r_original_meth = Cohttp.Request.meth request
   ; r_version = Cohttp.Request.version request
   ; r_headers = Cohttp.Request.headers request
   ; r_body = ref (`Unparsed body)
@@ -210,6 +212,7 @@ let body = function
 let address {r_address; _} = r_address
 let host {r_uri = {u_uri; _}; _} = Uri.host (Lazy.force u_uri)
 let meth {r_meth; _} = r_meth
+let original_meth {r_original_meth; _} = r_original_meth
 let port {r_port; _} = r_port
 let ssl {r_ssl; _} = r_ssl
 let version {r_version; _} = r_version
