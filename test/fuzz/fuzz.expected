@@ -1,0 +1,40 @@
+Entity_tag.parse_list never fails: PASS
+
+Entity_tag.parse_list reads the tags of a list: PASS
+
+Entity_tag.make accepts exactly etagc: PASS
+
+Entity_tag comparisons: PASS
+
+Date.parse never fails: PASS
+
+Date.parse reads the preferred format: PASS
+
+Date.parse reads the asctime format: PASS
+
+Date.parse reads the RFC 850 format: PASS
+
+Date.parse checks the fields: PASS
+
+Http1.check_host never fails: PASS
+
+Http1.check_host accepts valid hosts: PASS
+
+Http1.check_host accepts valid absolute targets: PASS
+
+Http1.check_host refuses invalid hosts: PASS
+
+Http1.check_host refuses ports over 65535: PASS
+
+Http1.request_method: PASS
+
+Http1.valid_field_values: PASS
+
+Raw_http.framing agrees with responses, near responses: PASS
+
+Raw_http.responses reads the complete responses: PASS
+
+Raw_http.responses reads responses before edited bytes: PASS
+
+Raw_http.responses reads a response to the end: PASS
+
