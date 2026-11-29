@@ -476,7 +476,7 @@ let post_params_multipart_form_data
     )
   and stop filesize = function
     | p_name, `No_file to_buf ->
-        params := !params @ [p_name, Buffer.contents to_buf];
+        params := (p_name, Buffer.contents to_buf) :: !params;
         Lwt.return ()
     (* in the end ? *)
     | ( p_name
@@ -485,7 +485,7 @@ let post_params_multipart_form_data
         let file_info =
           {tmp_filename; filesize; raw_original_filename; file_content_type}
         in
-        files := !files @ [p_name, file_info];
+        files := (p_name, file_info) :: !files;
         Unix.close wh;
         Lwt.return ()
   in
@@ -495,7 +495,7 @@ let post_params_multipart_form_data
     only what it needs?  If we do not consume here, the following
     request will be read only when this one is finished ...  *)
   Ocsigen_base.Ocsigen_stream.consume body_gen >>= fun () ->
-  Lwt.return (!params, !files)
+  Lwt.return (List.rev !params, List.rev !files)
 
 let post_params ~content_type ~on_file body_gen =
   let (ct, cst), ctparams = content_type in

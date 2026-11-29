@@ -521,6 +521,9 @@ Bug fixes:
    without quotes.
  * When closing an uploaded file fails, the server no longer closes it a
    second time, which could close another file, and reports the first error.
+ * Security: decoding a multipart body no longer takes a time quadratic in its
+   number of parts. A POST of a few megabytes of small fields could keep the
+   server busy for minutes.
  * A configuration file that is not well-formed XML is reported again, with
    the name of the file and the position of the error, and the server exits
    with code 50, as for the other errors in the file. Since xml-light 2.5,
