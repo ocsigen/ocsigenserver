@@ -11,7 +11,8 @@
    - the log levels set by [<loglevel>] and by the [logs:] command;
    - the warnings for the tags that are accepted but have no effect;
    - the check of the sizes given through the API;
-   - the default ports, which skip the Unix-domain sockets given port 0. *)
+   - the default ports, which skip the Unix-domain sockets given port 0;
+   - the <findlib> paths, set again at each reading of the file. *)
 
 let show_int n = if n = max_int then "max_int" else string_of_int n
 let show_int64_option = function None -> "None" | Some n -> Int64.to_string n
@@ -257,3 +258,32 @@ let () =
     [`Unix "http.sock", 8081; `All, 8080]
     [`Unix "https.sock", 8444; `All, 8443];
   show "no ports" [] []
+
+(* The <findlib> paths are settings of the configuration file: each reading
+   starts from the search path of Findlib as it was before the first one, so
+   that a path is not added twice, and a path removed from the file is no
+   longer searched. A reading that fails puts back the paths of the previous
+   one. *)
+let () =
+  print_endline "\nfindlib path read twice, then removed:";
+  let path = "/some/findlib/path" and other = "/other/findlib/path" in
+  let count path =
+    List.length
+      (List.filter (String.equal path) (Ocsigen_base.Loader.get_ocamlpath ()))
+  in
+  let findlib path = Xml.Element ("findlib", ["path", path], []) in
+  Ocsigen.Parseconfig.later_pass [findlib path];
+  Ocsigen.Parseconfig.later_pass [findlib path];
+  Printf.printf "%d\n" (count path);
+  Ocsigen.Parseconfig.later_pass [];
+  Printf.printf "%d\n" (count path);
+  print_endline "findlib path changed by a reading that fails:";
+  Ocsigen.Parseconfig.later_pass [findlib path];
+  ( match
+      Ocsigen.Parseconfig.later_pass
+        [findlib other; Xml.Element ("nope", [], [])]
+    with
+  | () -> print_endline "accepted"
+  | exception Ocsigen.Config.Config_file_error msg -> print_endline msg
+  );
+  Printf.printf "%d %d\n" (count path) (count other)

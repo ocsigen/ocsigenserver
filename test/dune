@@ -43,6 +43,10 @@
  (deps command-pipe/test.exe))
 
 (cram
+ (applies_to config-system-error)
+ (deps config-system-error/test.exe))
+
+(cram
  (applies_to connection-guard)
  (deps connection-guard/test.exe))
 

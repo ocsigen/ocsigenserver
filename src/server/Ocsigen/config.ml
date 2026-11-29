@@ -272,6 +272,13 @@ let save_settings () =
   ; (let n = Ocsigen_base.Ocsigen_stream.get_net_buffer_size () in
      fun () -> Ocsigen_base.Ocsigen_stream.set_net_buffer_size n
     )
+  ; (let p = Ocsigen_base.Loader.get_added_ocamlpath () in
+     (* Only when it changed: setting the path initializes Findlib again,
+        which would also undo a search path set without Loader. *)
+     fun () ->
+       if Ocsigen_base.Loader.get_added_ocamlpath () <> p
+       then Ocsigen_base.Loader.set_ocamlpath p
+    )
   ]
 
 let restore_settings settings = List.iter (fun restore -> restore ()) settings
