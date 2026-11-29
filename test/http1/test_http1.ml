@@ -115,3 +115,33 @@ let () =
   show_method (`Other "G(ET");
   show_method (`Other "G\001ET");
   show_method (`Other "GET\r\n")
+
+(* The bytes for which [f] holds, as ranges of consecutive bytes, so that the
+   output can be read against the grammar of RFC 9110. *)
+let show_chars name f =
+  let ranges =
+    List.fold_left
+      (fun ranges i ->
+        match ranges with
+        | (first, last) :: rest when f (Char.chr i) && last = i - 1 ->
+            (first, i) :: rest
+        | _ when f (Char.chr i) -> (i, i) :: ranges
+        | _ -> ranges
+      )
+      [] (List.init 256 Fun.id)
+  in
+  let char i = Printf.sprintf "%C" (Char.chr i) in
+  Printf.printf "%s: %s\n" name
+    (String.concat " "
+       (List.rev_map
+          (fun (first, last) ->
+            if first = last then char first else char first ^ "-" ^ char last
+          )
+          ranges
+       )
+    )
+
+let () =
+  print_endline "== characters";
+  show_chars "is_tchar" Ocsigen_http.Http1.is_tchar;
+  show_chars "is_field_value_char" Ocsigen_http.Http1.is_field_value_char

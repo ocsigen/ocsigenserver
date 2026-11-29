@@ -80,3 +80,6 @@ HTTP/1.1 http://example.org/, (no field): missing Host
 "G(ET": invalid
 "G\001ET": invalid
 "GET\r\n": invalid
+== characters
+is_tchar: '!' '#'-'\'' '*'-'+' '-'-'.' '0'-'9' 'A'-'Z' '^'-'z' '|' '~'
+is_field_value_char: '\t' ' '-'~' '\128'-'\255'

@@ -1,0 +1,13 @@
+; Property tests of the parsers of HTTP messages (see README.md).
+
+(test
+ (name fuzz)
+ (package ocsigenserver)
+ (libraries crowbar http ipaddr ocsigen_http baselib raw_http)
+ ; Crowbar exits with the number of failing properties: any code is accepted,
+ ; so that dune shows the difference with fuzz.expected, which has the values
+ ; that make a property fail.
+ (action
+  (with-accepted-exit-codes
+   (not 125)
+   (run %{test}))))
