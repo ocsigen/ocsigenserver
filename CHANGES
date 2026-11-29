@@ -183,9 +183,11 @@ New features:
      a connection idle between two requests is closed. Behind a reverse proxy
      that keeps its connections to the server alive, the idle timeout of the
      proxy must be below this one.
-   Producing a response is not bounded, so that long computations, streamed
-   responses and Eliom's comet requests are not cut. A single ticker checks
-   all the connections once a second; reads and writes cost no timer.
+   A request whose body does not arrive in time is recorded in the access log
+   with status 408 (Request Timeout), and is not logged as an error of the
+   server. Producing a response is not bounded, so that long computations,
+   streamed responses and Eliom's comet requests are not cut. A single ticker
+   checks all the connections once a second; reads and writes cost no timer.
  * Security: when the server is full (<maxconnected>), it makes room for a new
    client by closing the oldest connection that its client is not using (idle,
    without the start of a request, or with a TLS handshake not finished), as

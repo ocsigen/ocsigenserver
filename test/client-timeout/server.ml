@@ -22,6 +22,9 @@
    - /slow answers after four seconds, longer than the timeout, the way a comet
      request of Eliom waits for an event before answering;
    - /length reads the whole body of the request and answers its length;
+   - /form decodes the body of the request as a form, with
+     [Request.post_params], as Eliom does, and answers its number of
+     parameters;
    - /big answers 32 MB, more than the socket buffers hold;
    - anything else answers "ok". *)
 
@@ -47,6 +50,12 @@ let resources _vh _config_info _path = function
     | ["length"] ->
         Cohttp_lwt.Body.to_string (Ocsigen.Request.body request_info)
         >>= fun body -> respond (string_of_int (String.length body))
+    | ["form"] -> (
+      match Ocsigen.Request.post_params request_info None None with
+      | Some params ->
+          params >>= fun params -> respond (string_of_int (List.length params))
+      | None -> respond "not a form"
+    )
     | ["big"] -> respond (Lazy.force big)
     | _ -> respond "ok"
   )

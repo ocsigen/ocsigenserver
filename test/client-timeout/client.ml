@@ -223,10 +223,13 @@ let slow_body conn =
     body;
   print_response conn
 
-(* A body that stops after 3 of its 10 bytes. *)
-let stalled_body conn =
+(* A body sent to [path], with the extra [headers], that stops after 3 of its
+   10 bytes. *)
+let stalled_body ?(headers = []) path conn =
   conn.send
-    (request ~meth:"POST" ~headers:["Content-Length: 10"] "/length" ^ "abc");
+    (request ~meth:"POST" ~headers:("Content-Length: 10" :: headers) path
+    ^ "a=b"
+    );
   await_close conn ~bound:timeout ~since:(Unix.gettimeofday ())
 
 (* A body of 100 bytes, one byte every 1.5 s: each byte comes within the
@@ -476,7 +479,12 @@ let () =
       | "keepalive-reuse" -> keepalive_reuse conn
       | "slow-response" -> slow_response conn
       | "slow-body" -> slow_body conn
-      | "stalled-body" -> stalled_body conn
+      | "stalled-body" -> stalled_body "/length" conn
+      | "stalled-form" ->
+          (* A form, which the server decodes as Eliom does. *)
+          stalled_body
+            ~headers:["Content-Type: application/x-www-form-urlencoded"]
+            "/form" conn
       | "drip-body" -> drip_body conn
       | "slow-reader" -> slow_reader conn
       | _ -> failwith ("unknown scenario " ^ scenario)

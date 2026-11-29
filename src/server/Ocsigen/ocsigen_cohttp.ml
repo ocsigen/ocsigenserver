@@ -286,15 +286,24 @@ let handler
        what went wrong: as an error when the server failed, as a warning when
        a file could not be read, and as information when the request was bad.
        The answers an extension chose on purpose stay at the debug level. *)
+    (* The body parsers of [Request.post_params] and [Request.files] read the
+       body through an [Ocsigen_stream], which wraps the failures of its reads
+       in [Interrupted]: they are handled, and logged, as if the body had been
+       read directly. *)
+    let cause =
+      match exn with
+      | Ocsigen_base.Ocsigen_stream.Interrupted cause -> cause
+      | exn -> exn
+    in
     let log level what =
       Logs.msg ~src:section level (fun fmt ->
           fmt
             ("%s while handling request." ^^ "@\n%s")
-            what (Printexc.to_string exn)
+            what (Printexc.to_string cause)
       )
     in
     let headers, ret_code, explicit_msg, cookies =
-      match exn with
+      match cause with
       | Ocsigen_http_error (cookies, code) ->
           log Logs.Debug "Got exception";
           None, code, None, cookies
@@ -307,17 +316,12 @@ let handler
       | Ocsigen_base.Lib.Ocsigen_Bad_Request ->
           log Logs.Info "Bad request";
           None, `Bad_request, None, Ocsigen_cookie_map.empty
-      (* The body parsers of [Request.post_params] read it through an
-         [Ocsigen_stream], which wraps its failures in [Interrupted]. *)
-      | Request.Truncated_body
-      | Ocsigen_base.Ocsigen_stream.Interrupted Request.Truncated_body ->
+      | Request.Truncated_body ->
           Logs.info ~src:section (fun fmt ->
               fmt "The body of a request ended before its Content-Length"
           );
           None, `Bad_request, None, Ocsigen_cookie_map.empty
-      | Ocsigen_base.Lib.Ocsigen_Request_too_long
-      | Ocsigen_base.Ocsigen_stream.Interrupted
-          Ocsigen_base.Lib.Ocsigen_Request_too_long ->
+      | Ocsigen_base.Lib.Ocsigen_Request_too_long ->
           Logs.info ~src:section (fun fmt ->
               fmt
                 "Request body too large (see the <maxrequestbodysize> and \
