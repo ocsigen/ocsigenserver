@@ -112,7 +112,13 @@ let with_lock m f =
 module Netstring_pcre = struct
   module Pcre = Re.Pcre
 
-  let regexp s = Pcre.regexp ~flags:[`MULTILINE] s
+  let flags = [`MULTILINE]
+  let regexp s = Pcre.regexp ~flags s
+
+  (* Unlike "^" ^ s ^ "$", this does not depend on the precedence of the
+     operators of [s], and [Re.whole_string] adds no group, so that [\1] in a
+     substitution still refers to the first group of [s]. *)
+  let whole_string_regexp s = Re.compile (Re.whole_string (Pcre.re ~flags s))
   let templ_re = Pcre.regexp "(?:\\\\\\d)|[\\$\\\\]"
 
   let tr_templ s g =

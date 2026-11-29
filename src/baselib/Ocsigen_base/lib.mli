@@ -111,6 +111,20 @@ module Netstring_pcre : sig
   open Re
 
   val regexp : string -> Pcre.regexp
+
+  val whole_string_regexp : string -> Pcre.regexp
+  (** [whole_string_regexp s] is [regexp s], but it matches only a whole
+      string, from its start to its end: the regular expressions of the
+      configuration file are compiled with it. A top-level alternation is
+      safe: ["a|b"] matches ["a"] and ["b"] only, not every string that starts
+      with [a] or ends with [b] as ["^a|b$"] would. The end is that of the
+      string, not of a line: ["a"] does not match ["a\n"]. The groups of [s]
+      keep their numbers, for the substitutions of {!global_replace}.
+      @raise Re.Pcre.Parse_error
+        if [s] is not a valid regular expression.
+      @raise Re.Pcre.Not_supported
+        if [s] uses a construct that [Re] does not support. *)
+
   val matched_group : Pcre.groups -> int -> string -> string
   val matched_string : Pcre.groups -> string -> string
   val global_replace : Pcre.regexp -> string -> string -> string
