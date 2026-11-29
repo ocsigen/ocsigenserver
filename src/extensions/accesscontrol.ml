@@ -182,24 +182,7 @@ let rec parse_condition = function
       protocol v
   | Element (("protocol" as s), _, _) ->
       Ocsigen.Extensions.badconfig "Bad syntax for tag %s" s
-  | Element ("path", [("regexp", s)], []) ->
-      let regexp =
-        try Netstring_pcre.regexp ("^" ^ s ^ "$")
-        with Failure _ ->
-          Ocsigen.Extensions.badconfig
-            "Bad regular expression [%s] in <path> condition" s
-      in
-      fun ri ->
-        let sps = Ocsigen.Request.sub_path_string ri in
-        let r = Netstring_pcre.string_match regexp sps 0 <> None in
-        if r
-        then
-          Logs.info ~src:section (fun fmt -> fmt "PATH: \"%s\" matches %S" sps s)
-        else
-          Logs.info ~src:section (fun fmt ->
-              fmt "PATH: \"%s\" does not match %S" sps s
-          );
-        r
+  | Element ("path", [("regexp", s)], []) -> path ~regexp:s
   | Element (("path" as s), _, _) ->
       Ocsigen.Extensions.badconfig "Bad syntax for tag %s" s
   | Element ("and", [], sub) ->
