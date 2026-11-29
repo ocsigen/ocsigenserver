@@ -1,15 +1,17 @@
 (* Raw client for the framing tests: sends to the server of [test.ml], on one
-   connection and at once, the requests given as arguments, as "METHOD path",
-   the last one with "Connection: close", and prints the bytes of the responses
-   as they come. An HTTP client would hide a wrongly framed response: curl, for
-   one, opens a new connection when it finds unexpected bytes on the old one. *)
+   connection and at once, the requests given as arguments, as "METHOD path"
+   followed by header lines such as "Accept-Encoding:gzip", the last one with
+   "Connection: close", and prints the bytes of the responses as they come. An
+   HTTP client would hide a wrongly framed response: curl, for one, opens a new
+   connection when it finds unexpected bytes on the old one. *)
 
 let request ~last i r =
   match String.split_on_char ' ' r with
-  | [meth; path] ->
-      Printf.sprintf "%s /%s HTTP/1.1\r\nHost: x\r\n%s\r\n" meth path
+  | meth :: path :: headers ->
+      Printf.sprintf "%s /%s HTTP/1.1\r\nHost: x\r\n%s%s\r\n" meth path
+        (String.concat "" (List.map (fun h -> h ^ "\r\n") headers))
         (if i = last then "Connection: close\r\n" else "")
-  | _ -> invalid_arg ("not METHOD path: " ^ r)
+  | _ -> invalid_arg ("not METHOD path [header...]: " ^ r)
 
 let () =
   let requests = List.tl (Array.to_list Sys.argv) in

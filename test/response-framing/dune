@@ -1,7 +1,7 @@
 (executable
  (name test)
  (modules test)
- (libraries ocsigenserver))
+ (libraries ocsigenserver ocsigenserver.ext.deflatemod unix))
 
 (executable
  (name client)

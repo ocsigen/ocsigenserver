@@ -1,7 +1,22 @@
-(* A server whose only instruction answers each path with a response whose
-   framing the headers alone would get wrong. *)
+(* A server that answers each path with a response whose framing the headers
+   alone would get wrong, or whose body does not have the length it announces.
+   Deflatemod compresses them for the clients that ask for it. *)
 
 let chunked = Ocsigen.Response.Body.make Cohttp.Transfer.Chunked
+let fixed length = Ocsigen.Response.Body.make (Cohttp.Transfer.Fixed length)
+
+(* A body that fails after its first bytes. *)
+let failing write =
+  Lwt.bind (write "fail") (fun () -> Lwt.fail_with "the body failed")
+
+(* A file that becomes shorter once its response is made, as when it is
+   truncated while it is sent. *)
+let truncated_file () =
+  let file = "truncated.txt" in
+  Out_channel.with_open_bin file (fun oc -> output_string oc "0123456789");
+  Lwt.map
+    (fun response -> Unix.truncate file 4; response)
+    (Ocsigen.Response.respond_file file)
 
 let response path =
   let open Cohttp.Header in
@@ -50,6 +65,22 @@ let response path =
              )
            ()
         )
+  | "short-fixed" ->
+      Some
+        (Ocsigen.Response.respond ~status:`OK
+           ~body:(fixed 10L (fun write -> write "short"))
+           ()
+        )
+  | "long-fixed" ->
+      Some
+        (Ocsigen.Response.respond ~status:`OK
+           ~body:(fixed 4L (fun write -> write "too long"))
+           ()
+        )
+  | "failing-fixed" ->
+      Some (Ocsigen.Response.respond ~status:`OK ~body:(fixed 10L failing) ())
+  | "failing-chunked" ->
+      Some (Ocsigen.Response.respond ~status:`OK ~body:(chunked failing) ())
   | "no-content" -> Some (Ocsigen.Response.respond ~status:`No_content ())
   | "not-modified" ->
       Some
@@ -62,10 +93,16 @@ let response path =
 let respond _vh _config_info _path = function
   | Ocsigen.Extensions.Req_not_found (_, {Ocsigen.Extensions.request_info; _})
     -> (
-    match response (Ocsigen.Request.sub_path_string request_info) with
-    | Some response ->
-        Lwt.return (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return response))
-    | None -> Lwt.return (Ocsigen.Extensions.Ext_next `Not_found)
+    match Ocsigen.Request.sub_path_string request_info with
+    | "truncated-file" ->
+        Lwt.return (Ocsigen.Extensions.Ext_found truncated_file)
+    | path -> (
+      match response path with
+      | Some response ->
+          Lwt.return
+            (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return response))
+      | None -> Lwt.return (Ocsigen.Extensions.Ext_next `Not_found)
+    )
   )
   | Ocsigen.Extensions.Req_found _ ->
       Lwt.return (Ocsigen.Extensions.Ext_next `Not_found)
@@ -75,4 +112,4 @@ let () =
     ~ports:[`Unix "./local.sock", 0]
     ~logdir:"log" ~uploaddir:None ~usedefaulthostname:true
     ~command_pipe:"local.cmd"
-    [Ocsigen.Server.host [respond]]
+    [Ocsigen.Server.host [respond; Deflatemod.run ~mode:(`All_but []) ()]]

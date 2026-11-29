@@ -16,6 +16,9 @@ let responses =
        body ended by the connection\n" )
   ; ( "/length"
     , "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\n\r\nok\n" )
+  ; ( "/short"
+    , "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 100\r\n\r\nshort"
+    )
   ]
 
 let rec skip_headers ic =

@@ -10,7 +10,8 @@ let send ~meth response =
   let _, write =
     Ocsigen.Response.to_response_expert ~meth ~version:`HTTP_1_1 response
   in
-  write () Lwt_io.null
+  let+ result = write () Lwt_io.null in
+  if Result.is_error result then fail "the body was not written as announced"
 
 let check what f =
   let n = 20 in
