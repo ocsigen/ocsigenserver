@@ -925,7 +925,19 @@ The string depends on the directive:
 In the destination of a rewriting ([dest], [url]), [\0] stands for the whole
 match and [\1] to [\9] for the groups between parentheses, and a backslash
 escapes the next character. In Staticmod and Userconf, [$u(name)] stands for
-the home directory of user [name].
+the home directory of user [name]. A group used in the destination must match,
+even if only the empty string, or the request fails with an error 500: write
+[(|:8080)] rather than [(:8080)?].
+
+{e Warning:} In [fullurl], never match the host name with [.*]: the URL also
+holds the path and the query, which the client chooses. With
+[http://(.*)\.example\.org/(.*)], a request for [/x?.example.org/] whose
+[Host] header names another host, such as [internal], matches: [\1] is then
+[internal/x?], and with [dest="http://\1.example.net/\2"],
+{{!page-revproxy}Revproxy} would connect to [internal]. Use a class that
+cannot go past the host name, such as [([^/.:]+)\.example\.org] for one label,
+or [([^/:]+)\.example\.org] for several, and put these directives in a [<host>] whose
+[hostfilter] names the hosts, not in a catch-all host.
 
 {2 Reloading the configuration file}
 
