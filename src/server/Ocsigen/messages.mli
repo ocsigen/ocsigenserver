@@ -32,6 +32,15 @@
     0, then its lines after the first one are indented, newlines printed by
     [%s] included, so that a message cannot look like several ones.
 
+    In every destination of the messages, what a terminal or a log viewer
+    could act on instead of showing it is written as a backslash, an [x] and
+    two hexadecimal digits per byte: the control characters other than
+    newlines and tabs (ESC becomes [\x1b]), the C1 controls, the
+    bidirectional formatting characters, the line and paragraph separators
+    of Unicode, and the bytes that are not valid UTF-8. These escapes are
+    not reversible: backslashes are kept as they are, so the four characters
+    [\x1b] in a message look like an escaped ESC.
+
     Writing to a destination that fails (full disk, closed pipe...) does not
     raise: the message may be lost there, and the error is logged once, until a
     write to that destination succeeds again or the logs are reopened.
@@ -98,4 +107,5 @@ val command_f : exn -> string -> string list -> unit Lwt.t
 val syslog_reporter : Logs.reporter -> Logs.reporter
 (** [syslog_reporter r] is the reporter that the syslog mode installs. It
     formats each message once, with no lock held, and sends it to the
-    [Logs_syslog] reporter [r] and to [stderr]. Exposed for the tests. *)
+    [Logs_syslog] reporter [r], with its control characters escaped, and to
+    [stderr]. Exposed for the tests. *)
