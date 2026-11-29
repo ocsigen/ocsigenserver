@@ -32,6 +32,8 @@ Otherwise, it is computed from [dest]. In both cases, the proxy connects to the 
 
 The attribute [nopipeline="nopipeline"] is accepted for compatibility, but has no effect: the reverse proxy opens a new connection for each request.
 
+The attribute [timeout] is the time, in seconds, that the target may take to accept each part of the request (its head, each part of its body as the proxy receives it, and its end), and then to send the status and headers of its response, such as [timeout="120"] or [timeout="0.5"]. A slow upload is not cut, as long as the target reads each part in time. After the timeout, the client gets a [504 Gateway Timeout], and the connection to the target is closed. The default is 60 seconds, as the [proxy_send_timeout] and [proxy_read_timeout] of nginx. A target that takes longer to compute a response, or that holds a request until it has something to send (long polling), needs a larger value. With [timeout="0"], there is no limit: a target that accepts the connection and then stays silent holds it, and the connection of the client, for ever, even after the client has left. The timeout covers neither the connection to the target, which the system gives up after its own delay, nor the body of the response.
+
 You probably also need to rewrite locations in the output (if the server is doing redirections). For example:
 
 {v

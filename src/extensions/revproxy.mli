@@ -45,9 +45,16 @@ val create_redirection :
      ?full_url:bool
   -> ?pipeline:bool
   -> ?keephost:bool
+  -> ?timeout:float
   -> regexp:string
   -> string
   -> redirection
+(** [create_redirection ?full_url ?pipeline ?keephost ?timeout ~regexp dest]
+    is a redirection to [dest], as the attributes of [<revproxy>] give it.
+    [timeout] is the time, in seconds, that the target may take to accept each
+    part of the request, and then to send the head of its response: 60 by
+    default, and [0.] or less for no limit. After it, the client gets a
+    [504 Gateway Timeout]. *)
 
 val run : redirection:redirection -> unit -> Ocsigen.Server.instruction
 (** [run ~redirection ()] makes it possible to use this extension without

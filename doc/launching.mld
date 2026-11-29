@@ -15,7 +15,9 @@ following options:
 
   --reverse-proxy URL
          Forward every request to the base URL given (for example
-         http://localhost:9000), without a configuration file.
+         http://localhost:9000), without a configuration file. The target
+         has 60 seconds to take each part of a request, and then to send
+         the head of its response, as with <revproxy>.
 
   -P, --port
          Port to listen on in serve mode or with --reverse-proxy (default

@@ -13,20 +13,46 @@ let server uri =
        ()
     )
 
-(* [send oc ~headers ~body ~absolute_form meth uri] writes the request on [oc].
-   As in cohttp, its body is framed according to [headers], or else to [body]:
-   chunked for a stream. *)
-let send oc ~headers ~body ~absolute_form meth uri =
+(* [within timeout f] is [f ()], failed with [Lwt_unix.Timeout] if it has not
+   resolved after [timeout] seconds, if any. *)
+let within timeout f =
+  match timeout with
+  | Some timeout -> Lwt_unix.with_timeout timeout f
+  | None -> f ()
+
+(* [send ?timeout oc ~headers ~body ~absolute_form meth uri] writes the request
+   on [oc]. Each write fails with [Lwt_unix.Timeout] if the target does not
+   take it within [timeout] seconds: the head, each part of the body, which is
+   not counted while it is awaited, and the end. As in cohttp, the body is
+   framed according to [headers], or else to [body]: chunked for a stream. *)
+let send ?timeout oc ~headers ~body ~absolute_form meth uri =
   let encoding =
     match Cohttp.Header.get_transfer_encoding headers with
     | Cohttp.Transfer.Unknown -> Cohttp_lwt.Body.transfer_encoding body
     | encoding -> encoding
   in
-  Request.write ~flush:false
-    (fun writer -> Cohttp_lwt.Body.write_body (Request.write_body writer) body)
-    (Request.make ~encoding ~meth ~headers ~absolute_form uri)
-    oc
-  >>= fun () -> Lwt_io.flush oc
+  let head_written, head_writer = Lwt.wait () in
+  let written =
+    Request.write ~flush:false
+      (fun writer ->
+        Lwt.wakeup_later head_writer ();
+        Cohttp_lwt.Body.write_body
+          (fun chunk ->
+            within timeout (fun () -> Request.write_body writer chunk)
+          )
+          body
+        >>= fun () ->
+        (* So that what [Request.write] writes after the body, at most the
+           end of a chunked body, goes into an empty buffer, without waiting
+           for the target. *)
+        within timeout (fun () -> Lwt_io.flush oc
+        )
+      )
+      (Request.make ~encoding ~meth ~headers ~absolute_form uri)
+      oc
+  in
+  within timeout (fun () -> Lwt.choose [head_written; written]) >>= fun () ->
+  written >>= fun () -> within timeout (fun () -> Lwt_io.flush oc)
 
 (* [receive ic] is the head of the response read on [ic], failed with the
    exceptions of cohttp's own client. *)
@@ -37,21 +63,26 @@ let receive ic =
   | `Invalid reason ->
       Lwt.fail (Failure ("Cohttp_lwt failed to read response: " ^ reason))
 
-(* [response_head ~sent ic] is the head of the response read on [ic], or the
-   failure of [sent], the sending of the request, if it comes first. The
-   response may come before the request is sent, which then goes on. *)
-let response_head ~sent ic =
+(* [response_head ?timeout ~sent ic] is the head of the response read on [ic],
+   or the failure of [sent], the sending of the request, if it comes first, or
+   [Lwt_unix.Timeout] if the head has not come [timeout] seconds after the
+   request is sent. The response may come before the request is sent, which
+   then goes on. *)
+let response_head ?timeout ~sent ic =
   Lwt.pick
     [ receive ic
     ; ( Lwt.protected sent >>= fun () ->
-        (* Pending until [receive ic] resolves and cancels it. *)
-        fst (Lwt.task ())
+        (* Pending until [receive ic] resolves and cancels it, or the
+           timeout. *)
+        within timeout (fun () -> fst (Lwt.task ())
+        )
       )
     ]
 
 let call
     ?(ctx = Lazy.force Net.default_ctx)
     ?interrupted
+    ?timeout
     ?(headers = Cohttp.Header.init ())
     ?(body = `Empty)
     ?(absolute_form = false)
@@ -77,14 +108,14 @@ let call
   in
   Lwt.catch
     (fun () ->
-      let sent = send oc ~headers ~body ~absolute_form meth uri in
+      let sent = send ?timeout oc ~headers ~body ~absolute_form meth uri in
       Lwt.on_failure sent (fun exn ->
           Logs.debug ~src:section (fun fmt ->
               fmt "Request to %s not sent: %s" (server uri)
                 (Printexc.to_string exn)
           )
       );
-      response_head ~sent ic
+      response_head ?timeout ~sent ic
     )
     (fun exn -> close (); Lwt.reraise exn)
   >|= fun response ->

@@ -33,13 +33,40 @@ type redirection =
   ; dest : string
   ; pipeline : bool
   ; keephost : bool
+  ; timeout : float option
   }
 (** The table of redirections for each virtual server *)
 
+(* How long the target may take to accept each part of the request, and then
+   to begin its response, in seconds, as the proxy_send_timeout and
+   proxy_read_timeout of nginx. *)
+let default_timeout = 60.
+
+(* No timeout for 0 seconds, as for the timeouts of the server. *)
+let response_timeout seconds = if seconds > 0. then Some seconds else None
+
+(* [seconds_of_string s] is the number of seconds written in decimal in [s],
+   such as 60 or 0.5. *)
+let seconds_of_string s =
+  if String.for_all (function '0' .. '9' | '.' -> true | _ -> false) s
+  then float_of_string_opt s
+  else None
+
 let create_redirection
-    ?(full_url = true) ?(pipeline = true) ?(keephost = false) ~regexp dest =
+    ?(full_url = true)
+    ?(pipeline = true)
+    ?(keephost = false)
+    ?(timeout = default_timeout)
+    ~regexp
+    dest =
   let regexp = Pcre.regexp ("^" ^ regexp ^ "$") in
-  {regexp; dest; full_url; pipeline; keephost}
+  { regexp
+  ; dest
+  ; full_url
+  ; pipeline
+  ; keephost
+  ; timeout = response_timeout timeout
+  }
 
 (* The address of the client, as X-Forwarded-For holds it: an IP address, or
    "unknown" for a client without one (Unix socket). *)
@@ -172,7 +199,7 @@ let gen dir = function
                    closed then. *)
                 Ocsigen.Http_client.call
                   ~interrupted:(Ocsigen.Request.connection_closed request_info)
-                  ~headers ~body meth target
+                  ?timeout:dir.timeout ~headers ~body meth target
               )
               (fun exn ->
                 match body_failure (), exn with
@@ -184,13 +211,24 @@ let gen dir = function
                       Uri.make ?scheme:(Uri.scheme target)
                         ?host:(Uri.host target) ?port:(Uri.port target) ()
                     in
-                    Logs.warn ~src:section (fun fmt ->
-                        fmt "Cannot get a response from %s: %s"
-                          (Uri.to_string server) (Printexc.to_string exn)
-                    );
+                    let status =
+                      match exn with
+                      | Lwt_unix.Timeout ->
+                          Logs.warn ~src:section (fun fmt ->
+                              fmt "Timeout while waiting for %s"
+                                (Uri.to_string server)
+                          );
+                          `Gateway_timeout
+                      | exn ->
+                          Logs.warn ~src:section (fun fmt ->
+                              fmt "Cannot get a response from %s: %s"
+                                (Uri.to_string server) (Printexc.to_string exn)
+                          );
+                          `Bad_gateway
+                    in
                     Lwt.fail
                       (Ocsigen.Extensions.Ocsigen_http_error
-                         (Ocsigen_cookie_map.empty, `Bad_gateway)
+                         (Ocsigen_cookie_map.empty, status)
                       )
               )
             >|= fun (response, body, release) ->
@@ -211,6 +249,7 @@ let parse_config config_elem =
   let dest = ref None in
   let pipeline = ref true in
   let keephost = ref false in
+  let timeout = ref default_timeout in
   Ocsigen.Extensions.(
     Configuration.process_element ~in_tag:"host"
       ~other_elements:(fun t _ _ -> raise (Bad_config_tag_for_extension t))
@@ -234,6 +273,15 @@ let parse_config config_elem =
                   | "nopipeline" -> pipeline := false
                   | _ -> ()
                 )
+              ; Configuration.attribute ~name:"timeout" (fun s ->
+                    match seconds_of_string s with
+                    | Some seconds -> timeout := seconds
+                    | None ->
+                        badconfig
+                          "The timeout attribute of <revproxy> must be a \
+                           non-negative number of seconds, not %S"
+                          s
+                )
               ]
             ()
         ]
@@ -251,6 +299,7 @@ let parse_config config_elem =
         ; dest
         ; pipeline
         ; keephost
+        ; timeout = response_timeout !timeout
         }
 
 let () =
