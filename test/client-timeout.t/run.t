@@ -36,10 +36,12 @@ pool server, which share it and run one after the other.
   $ scenario () {
   >   ../client-timeout/client.exe "$@" >"$(echo "$@" | tr ' ' -).out" 2>&1; }
   $ (for s in partial-headers drip-headers idle-keepalive keepalive-reuse \
-  >     slow-response slow-body stalled-body stalled-form drip-body slow-reader \
-  >     per-address no-handshake "partial-headers tls" "idle-keepalive tls" \
-  >     mute abrupt connection-close pipelined-after-close close-among-options \
-  >     keep-alive-among-options http-1.0 http-1.0-keep-alive; do
+  >     slow-response slow-body stalled-body stalled-form reset-body \
+  >     reset-chunked reset-form "reset-body tls" "reset-form tls" drip-body \
+  >     slow-reader per-address no-handshake "partial-headers tls" \
+  >     "idle-keepalive tls" mute abrupt connection-close pipelined-after-close \
+  >     close-among-options keep-alive-among-options http-1.0 \
+  >     http-1.0-keep-alive; do
   >    scenario $s &
   >  done
   >  (for s in pool-idle pool-silent pool-handshake pool-busy; do
@@ -94,13 +96,26 @@ truncated body is never handled as if it were complete.
   closed by the server after the timeout, without answering
 
 The same with a form, which the server decodes with Request.post_params, as
-Eliom does. The request is logged with status 408 (Request Timeout), not as an
-error of the server.
+Eliom does. The request is logged with status 408 (Request Timeout).
 
   $ cat stalled-form.out
   closed by the server after the timeout, without answering
   $ grep -o '"POST /form HTTP/1.1" [0-9]*' log/access.log
   "POST /form HTTP/1.1" 408
+
+A body cut by a reset of the connection, raw, chunked or as a form, in plain
+HTTP or over TLS: the request is logged with status 400 (Bad Request), as a
+body that ends too early.
+
+  $ grep -o '"POST /[a-z]*?reset HTTP/1.1" [0-9]*' log/access.log | sort
+  "POST /form?reset HTTP/1.1" 400
+  "POST /form?reset HTTP/1.1" 400
+  "POST /length?reset HTTP/1.1" 400
+  "POST /length?reset HTTP/1.1" 400
+  "POST /length?reset HTTP/1.1" 400
+
+None of these bodies is logged as an error of the server.
+
   $ grep -c "Error while handling request" log/errors.log
   0
   [1]

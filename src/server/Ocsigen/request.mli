@@ -53,10 +53,13 @@ val to_cohttp : t -> Cohttp.Request.t
 val uri : t -> Uri.t
 
 exception Truncated_body
-(** Reading the body of a request ({!body}, {!post_params}, {!files}) fails with
-    [Truncated_body] when the client closes the connection before the end of a
-    body whose length was announced with Content-Length. The server answers
-    such a request with 400 (Bad Request). *)
+(** Reading the body of a request fails with [Truncated_body] when the client
+    closed or reset the connection, or broke its TLS session, before the end of
+    the body. A connection closed in the normal way is only detected for a body
+    whose length was announced with Content-Length, not for a chunked body.
+    Reading {!body} fails with [Truncated_body], {!post_params} and {!files}
+    with [Ocsigen_base.Ocsigen_stream.Interrupted Truncated_body]. The server
+    answers such a request with 400 (Bad Request). *)
 
 val body : t -> Cohttp_lwt.Body.t
 val address : t -> Config.Socket_type.t
