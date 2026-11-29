@@ -47,6 +47,16 @@ type file_info = Multipart.file_info =
 let badconfig fmt =
   Printf.ksprintf (fun s -> raise (Error_in_config_file s)) fmt
 
+let config_regexp ?(whole = true) ~where s =
+  let compile =
+    if whole
+    then Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp
+    else Ocsigen_base.Lib.Netstring_pcre.regexp
+  in
+  try compile s
+  with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
+    badconfig "Bad regular expression \"%s\" in %s" s where
+
 (* virtual hosts: *)
 type virtual_hosts = (string * Pcre.regexp * int option) list
 

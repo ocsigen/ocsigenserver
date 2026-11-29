@@ -38,7 +38,11 @@ type redirection =
 
 let create_redirection
     ?(full_url = true) ?(pipeline = true) ?(keephost = false) ~regexp dest =
-  let regexp = Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp in
+  let regexp =
+    Ocsigen.Extensions.config_regexp
+      ~where:(if full_url then "<revproxy fullurl>" else "<revproxy suburl>")
+      regexp
+  in
   {regexp; dest; full_url; pipeline; keephost}
 
 (* The address of the client, as X-Forwarded-For holds it: an IP address, or
@@ -282,13 +286,7 @@ let parse_config config_elem =
   | _, _, None, _, _ ->
       Ocsigen.Extensions.badconfig "Missing attribute 'dest' for <revproxy>"
   | Some regexp, full_url, Some dest, pipeline, keephost ->
-      gen
-        { regexp = Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp
-        ; full_url
-        ; dest
-        ; pipeline
-        ; keephost
-        }
+      gen (create_redirection ~full_url ~pipeline ~keephost ~regexp dest)
 
 let () =
   Ocsigen.Extensions.register ~name:"revproxy"

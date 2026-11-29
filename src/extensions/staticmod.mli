@@ -35,6 +35,8 @@ val run :
     file described {{!page-"staticmod"}here}.
     When [hide_dotfiles] is [true] (the default), the paths with a segment
     that starts with a dot (such as [.git/config] or [.env]) are neither served
-    nor listed, except under [/.well-known/]. *)
+    nor listed, except under [/.well-known/]. Raises
+    [Ocsigen.Extensions.Error_in_config_file] if [regexp] or [code] is not a
+    valid regular expression. *)
 
 val section : Logs.src

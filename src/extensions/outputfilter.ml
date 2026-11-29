@@ -76,7 +76,11 @@ let parse_config config_elem =
                     header := Some s
                 )
               ; Configuration.attribute ~name:"regexp" (fun s ->
-                    regexp := Some (Ocsigen_base.Lib.Netstring_pcre.regexp s)
+                    regexp :=
+                      Some
+                        (config_regexp ~whole:false
+                           ~where:"<outputfilter regexp>" s
+                        )
                 )
               ; Configuration.attribute ~name:"dest" (fun s -> dest := Some s)
               ; Configuration.attribute ~name:"replace" (fun s ->
@@ -134,5 +138,11 @@ let run ~mode () _ _ _ =
       (* As in the configuration file: every match in the value of the header
          is replaced. *)
       gen
-        (`Rewrite (header, Ocsigen_base.Lib.Netstring_pcre.regexp regexp, dest))
+        (`Rewrite
+           ( header
+           , Ocsigen.Extensions.config_regexp ~whole:false
+               ~where:"<outputfilter regexp>" regexp
+           , dest
+           )
+        )
   | `Add f -> gen (`Add f)

@@ -48,6 +48,16 @@ val badconfig : ('a, unit, string, 'b) format4 -> 'a
 (** Convenient function for raising Error_in_config_file exceptions with
     a sprintf-formatted argument. *)
 
+val config_regexp : ?whole:bool -> where:string -> string -> Re.Pcre.regexp
+(** [config_regexp ~where s] compiles the regular expression [s] of the
+    configuration file with
+    [Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp]: it matches only a
+    whole string. With [~whole:false], [s] is compiled as it is, for the
+    regular expressions that are searched in a string or matched against its
+    start. Raises [Error_in_config_file], naming [s] and [where] (the element
+    or attribute, such as ["<rewrite regexp>"]), if [s] is not a valid
+    regular expression or uses a construct that [Re] does not support. *)
+
 (*****************************************************************************)
 
 type virtual_hosts = (string * Re.Pcre.regexp * int option) list

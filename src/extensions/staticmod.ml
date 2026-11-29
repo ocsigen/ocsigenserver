@@ -435,21 +435,11 @@ let parse_config userconf _ : Ocsigen.Extensions.parse_config_aux =
                       {!opt with opt_dir = Some (rewrite_local_path userconf s)}
                 )
               ; Configuration.attribute ~name:"regexp" (fun s ->
-                    let s =
-                      try Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp s
-                      with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
-                        badconfig
-                          "Bad regexp \"%s\" in <static regexp=\"...\" />" s
-                    in
+                    let s = config_regexp ~where:"<static regexp>" s in
                     opt := {!opt with opt_regexp = Some s}
                 )
               ; Configuration.attribute ~name:"code" (fun s ->
-                    let c =
-                      try Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp s
-                      with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
-                        badconfig "Bad regexp \"%s\" in <static code=\"...\" />"
-                          s
-                    in
+                    let c = config_regexp ~where:"<static code>" s in
                     opt := {!opt with opt_code = Some c}
                 )
               ; Configuration.attribute ~name:"dest" (fun s ->
@@ -505,8 +495,11 @@ let () =
 let run ?dir ?regexp ?dest ?code ?cache ?root ?(hide_dotfiles = true) () =
   let kind =
     kind dir
-      (Option.map Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp)
-      (Option.map Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp code)
+      (Option.map
+         (Ocsigen.Extensions.config_regexp ~where:"<static regexp>")
+         regexp
+      )
+      (Option.map (Ocsigen.Extensions.config_regexp ~where:"<static code>") code)
       (Option.map
          (fun x -> Ocsigen.Extensions.parse_user_dir (rewrite_local_path None x))
          dest
