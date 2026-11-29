@@ -198,13 +198,16 @@ let is_unsafe_to_show u =
   || (u >= 0x202a && u <= 0x202e)
   || (u >= 0x2066 && u <= 0x206f)
 
-(* [escape_unsafe escape_ascii s] is [s] with the ASCII characters [c] for
-   which [escape_ascii c] holds, the characters for which
-   [is_unsafe_to_show] holds, and the bytes that are not valid UTF-8,
-   written as [\xhh], one escape per byte. Valid UTF-8 text is kept as it
-   is. *)
-let escape_unsafe escape_ascii s =
-  let needs_escape c = c >= '\128' || escape_ascii c in
+(* How an ASCII character is written: as it is, as [\xhh], or as the given
+   escape. *)
+type ascii_escape = Keep | Hex | Escape of string
+
+(* [escape_unsafe ascii s] is [s] with each ASCII character [c] written as
+   [ascii c] says, and with the characters for which [is_unsafe_to_show]
+   holds, and the bytes that are not valid UTF-8, written as [\xhh], one
+   escape per byte. Valid UTF-8 text is kept as it is. *)
+let escape_unsafe ascii s =
+  let needs_escape c = c >= '\128' || ascii c <> Keep in
   if not (String.exists needs_escape s)
   then s
   else
@@ -215,9 +218,11 @@ let escape_unsafe escape_ascii s =
       let c = s.[i] in
       if c < '\128'
       then (
-        if escape_ascii c
-        then add_hex_escape escaped c
-        else Buffer.add_char escaped c;
+        ( match ascii c with
+        | Keep -> Buffer.add_char escaped c
+        | Hex -> add_hex_escape escaped c
+        | Escape e -> Buffer.add_string escaped e
+        );
         i + 1
       )
       else
@@ -238,7 +243,23 @@ let escape_unsafe escape_ascii s =
 (* [escape_text s] is [s] as written in the logs: [escape_unsafe] keeps its
    newlines and tabs, and escapes its other control characters. *)
 let escape_text =
-  escape_unsafe (fun c -> c <> '\t' && c <> '\n' && is_ascii_control c)
+  escape_unsafe (function
+    | '\t' | '\n' -> Keep
+    | c -> if is_ascii_control c then Hex else Keep
+  )
+
+(* [escape_access_field s] is [s] as written between double quotes in the
+   access log: [escape_unsafe] with the escapes of ASCII of the access log
+   of Apache, so that a field cannot end early or take several lines. *)
+let escape_access_field =
+  escape_unsafe (function
+    | '"' -> Escape "\\\""
+    | '\\' -> Escape "\\\\"
+    | '\n' -> Escape "\\n"
+    | '\r' -> Escape "\\r"
+    | '\t' -> Escape "\\t"
+    | c -> if is_ascii_control c then Hex else Keep
+  )
 
 (* [log_line (src, level, header) msg] is the log line of [msg], after the
    prefix printed by [pp_prefix]. The lines of [msg] after the first one,
@@ -249,7 +270,9 @@ let escape_text =
    too. *)
 let log_line prefix_args msg =
   let prefix =
-    escape_unsafe is_ascii_control (Format.asprintf "%a" pp_prefix prefix_args)
+    escape_unsafe
+      (fun c -> if is_ascii_control c then Hex else Keep)
+      (Format.asprintf "%a" pp_prefix prefix_args)
   in
   let msg = escape_text msg in
   if not (String.contains msg '\n')

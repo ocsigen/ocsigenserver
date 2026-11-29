@@ -41,6 +41,11 @@
     not reversible: backslashes are kept as they are, so the four characters
     [\x1b] in a message look like an escaped ESC.
 
+    The access log escapes the same characters in the fields that the client
+    gives, between double quotes, and also escapes double quotes,
+    backslashes, newlines, carriage returns and tabs with a backslash, as the
+    access log of Apache does.
+
     Writing to a destination that fails (full disk, closed pipe...) does not
     raise: the message may be lost there, and the error is logged once, until a
     write to that destination succeeds again or the logs are reopened.
@@ -103,6 +108,10 @@ val open_files : unit -> unit
     synchronous, so that the server can open them before its Lwt loop runs. *)
 
 val command_f : exn -> string -> string list -> unit Lwt.t
+
+val escape_access_field : string -> string
+(** [escape_access_field s] is [s] as the access log writes it between
+    double quotes. *)
 
 val syslog_reporter : Logs.reporter -> Logs.reporter
 (** [syslog_reporter r] is the reporter that the syslog mode installs. It

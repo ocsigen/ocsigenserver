@@ -259,7 +259,9 @@ Bug fixes:
  * Security: the log messages no longer send to a terminal or a log viewer
    characters that it would act on: control characters other than newlines and
    tabs, C1 controls, bidirectional formatting characters, Unicode line
-   separators and bytes that are not UTF-8 are written \xhh, in every mode.
+   separators and bytes that are not UTF-8 are written \xhh, in every mode,
+   and in the fields of the access log, where only the control characters of
+   ASCII were escaped.
  * In syslog mode, reopening the logs (the reopen_logs order of a log
    rotation) no longer opens a new socket to syslog each time, which leaked
    one file descriptor per rotation.
