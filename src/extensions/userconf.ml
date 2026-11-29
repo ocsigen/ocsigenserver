@@ -155,7 +155,7 @@ let gen hostpattern sitepath (regexp, conf, url, prefix, localpath) = function
       )
     )
 
-let parse_config _ hostpattern _ path _ _ config_elem =
+let parse_config hostpattern path config_elem =
   let regexp = ref None in
   let conf = ref None in
   let url = ref None in
@@ -200,4 +200,16 @@ let parse_config _ hostpattern _ path _ _ config_elem =
   in
   gen hostpattern path info
 
-let () = Ocsigen.Extensions.register ~name:"userconf" ~fun_site:parse_config ()
+let () =
+  Ocsigen.Extensions.register ~name:"userconf"
+    ~fun_site:(fun userconf hostpattern _ path _ _ -> function
+      (* A nested user file could name any [conf] and [localpath], and thus
+         serve any file that the server can read. *)
+      | Xml.Element ("userconf", _, _) when Option.is_some userconf ->
+          raise
+            (Ocsigen.Extensions.Error_in_user_config_file
+               "<userconf> is not allowed in user configuration files"
+            )
+      | element -> parse_config hostpattern path element
+    )
+    ()

@@ -94,3 +94,18 @@ follow Userconf see its path as it came.
   $ curl -s -D - -o /dev/null "http://127.0.0.1:$PORT1/~alice/a.txt" \
   > | grep -i '^x-alice' | tr -d '\r'
   x-alice: yes
+
+A user file cannot hold <userconf>, whose conf and localpath could name any
+file that the server can read:
+
+  $ mkdir secret
+  $ echo secret > secret/s.txt
+  $ echo '<static dir="."/>' > nested.conf
+  $ cat > users/gina.conf <<EOF
+  > <userconf regexp="(.*)" conf="nested.conf" prefix="n" url="\1"
+  >           localpath="secret"/>
+  > EOF
+  $ get '~gina/s.txt'
+  500
+  $ errors
+  ocsigen:ext:userconf: [ERROR] Unauthorized option in user configuration for path /~gina/s.txt: <userconf> is not allowed in user configuration files
