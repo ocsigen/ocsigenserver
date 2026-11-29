@@ -28,6 +28,10 @@
     finalisers must not log: they may run while a message is written, with
     the lock of its destination held.
 
+    In the log files and on the terminal, a message is laid out from column
+    0, then its lines after the first one are indented, newlines printed by
+    [%s] included, so that a message cannot look like several ones.
+
     Writing to a destination that fails (full disk, closed pipe...) does not
     raise: the message may be lost there, and the error is logged once, until a
     write to that destination succeeds again or the logs are reopened.

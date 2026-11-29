@@ -170,10 +170,32 @@ let pp_prefix ppf (src, level, header) =
   Format.fprintf ppf "%t: %s: %a " pp_date (Logs.Src.name src) Logs.pp_header
     (level, header)
 
+(* [log_line (src, level, header) msg] is the log line of [msg], after the
+   prefix printed by [pp_prefix]. The lines of [msg] after the first one,
+   whether they come from break hints or from newlines printed by [%s], are
+   indented to the column where [msg] starts, so that a message cannot write
+   a line that looks like another message. Empty lines stay empty, with no
+   trailing spaces. *)
+let log_line prefix_args msg =
+  let prefix = Format.asprintf "%a" pp_prefix prefix_args in
+  if not (String.contains msg '\n')
+  then prefix ^ msg ^ "\n"
+  else
+    let indentation = String.make (String.length prefix) ' ' in
+    let indent i line =
+      if i = 0
+      then prefix ^ line
+      else if line = ""
+      then ""
+      else indentation ^ line
+    in
+    String.concat "\n" (List.mapi indent (String.split_on_char '\n' msg)) ^ "\n"
+
 (* [reporter sinks] writes each message, whole and in one call, to the
    destinations [sinks level]. A message without destination is not
    formatted. A message logged by a printer is written before the message it
-   prints. *)
+   prints. The message is laid out from column 0, then its lines are
+   indented by [log_line]. *)
 let reporter sinks =
   let report src level ~over k msgf =
     match sinks level with
@@ -181,30 +203,15 @@ let reporter sinks =
     | sinks ->
         msgf @@ fun ?header ?tags:_ fmt ->
         Format.kasprintf
-          (fun line ->
+          (fun msg ->
+            let line = log_line (src, level, header) msg in
             List.iter (fun sink -> Sink.write sink line) sinks;
             over ();
             k ()
           )
-          ("%a@[" ^^ fmt ^^ "@]@.")
-          pp_prefix (src, level, header)
+          fmt
   in
   {Logs.report}
-
-(* [indented_line prefix msg] is the log line of [msg] after [prefix]. The
-   lines of [msg] after the first one are indented to the column where [msg]
-   starts, newlines printed by [%s] included. Empty lines stay empty, with no
-   trailing spaces. *)
-let indented_line prefix msg =
-  let indentation = String.make (String.length prefix) ' ' in
-  let indent i line =
-    if i = 0
-    then prefix ^ line
-    else if line = ""
-    then ""
-    else indentation ^ line
-  in
-  String.concat "\n" (List.mapi indent (String.split_on_char '\n' msg)) ^ "\n"
 
 (* [Logs_syslog] formats every message in one buffer, shared by its
    reporters, and keeps the state of its connection: [syslog_mutex]
@@ -215,14 +222,10 @@ let indented_line prefix msg =
 let syslog_mutex = Mutex.create ()
 
 (* The message is formatted once, so that its printers run once, from column
-   0, as with [Logs_syslog] alone. The line written to [stderr] has the
-   prefix of the other modes, then this message with its lines indented by
-   [indented_line]. It differs from the line of [reporter] in three ways:
-   break hints may make its lines longer, the newlines printed by [%s] are
-   indented, and a wide prefix does not put the message on a line of its
-   own. The tags are printed before the message is sent, so that a message
-   logged by a tag printer comes first. The message goes to [syslog], the
-   main destination, before [stderr]. *)
+   0, as with [Logs_syslog] alone. The line written to [stderr] is the line
+   of [reporter]. The tags are printed before the message is sent, so that a
+   message logged by a tag printer comes first. The message goes to
+   [syslog], the main destination, before [stderr]. *)
 let syslog_reporter syslog =
   let report src level ~over k msgf =
     msgf @@ fun ?header ?(tags = Logs.Tag.empty) fmt ->
@@ -249,8 +252,7 @@ let syslog_reporter syslog =
                 m ~tags:facility_tag "%s" content
             )
         );
-        let prefix = Format.asprintf "%a" pp_prefix (src, level, header) in
-        Sink.write stderr_sink (indented_line prefix msg);
+        Sink.write stderr_sink (log_line (src, level, header) msg);
         over ();
         k ()
       )
