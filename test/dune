@@ -162,6 +162,7 @@
  (applies_to version)
  (deps
   %{project_root}/VERSION
+  %{project_root}/dune-project
   %{project_root}/configure
   %{project_root}/src/files/ocsigenserver.conf/options.ml))
 

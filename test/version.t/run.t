@@ -21,3 +21,8 @@ would find:
   $ generated=conf/src/files/ocsigenserver.conf/options.ml
   $ grep -Fx "let version = \"$version\"" $generated >/dev/null \
   >   || grep "^let version" $generated
+
+VERSION must match the version in dune-project:
+
+  $ grep -Fx "(version $version)" ../../dune-project >/dev/null \
+  >   || echo "VERSION: $version"
