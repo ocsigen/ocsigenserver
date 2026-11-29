@@ -423,6 +423,7 @@ let post_params_multipart_form_data
   let rec add p s =
     match p with
     | _, `No_file to_buf -> Buffer.add_string to_buf s; Lwt.return ()
+    | _, `Dropped -> Lwt.fail Ocsigen_upload_forbidden
     | _, `Some_file (_, _, wh, _) ->
         let len = String.length s in
         let r = Unix.write_substring wh s 0 len in
@@ -454,30 +455,34 @@ let post_params_multipart_form_data
       | Some p_name -> p_name
       | None -> malformed "no name in its Content-Disposition"
     in
-    match List.assoc_opt "filename" cd_params with
-    | None -> p_name, `No_file (Buffer.create 1024)
-    | Some store -> (
-      match upload_dir with
-      | Some dname ->
-          let fname =
-            Printf.sprintf "%s/%f-%d" dname (Unix.gettimeofday ()) (counter ())
-          in
-          let fd =
-            Unix.openfile fname
-              [Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY; Unix.O_NONBLOCK]
-              0o666
-          in
-          Logs.info ~src:section (fun fmt ->
-              fmt "%s" ("Upload file opened: " ^ fname)
-          );
-          on_file fname;
-          p_name, `Some_file (fname, store, fd, content_type)
-      | None -> raise Ocsigen_upload_forbidden
-    )
+    match List.assoc_opt "filename" cd_params, upload_dir with
+    | None, _ -> p_name, `No_file (Buffer.create 1024)
+    (* Browsers send an empty file name, and no content, for a file input left
+       empty. Where uploads are forbidden, such a part is dropped, as if the
+       input were not in the form, so that the form is not refused. With some
+       content, it is still refused as a file: [decode_part] calls [add] only
+       on non-empty content. *)
+    | Some "", None -> p_name, `Dropped
+    | Some _, None -> raise Ocsigen_upload_forbidden
+    | Some store, Some dname ->
+        let fname =
+          Printf.sprintf "%s/%f-%d" dname (Unix.gettimeofday ()) (counter ())
+        in
+        let fd =
+          Unix.openfile fname
+            [Unix.O_CREAT; Unix.O_TRUNC; Unix.O_WRONLY; Unix.O_NONBLOCK]
+            0o666
+        in
+        Logs.info ~src:section (fun fmt ->
+            fmt "%s" ("Upload file opened: " ^ fname)
+        );
+        on_file fname;
+        p_name, `Some_file (fname, store, fd, content_type)
   and stop filesize = function
     | p_name, `No_file to_buf ->
         params := !params @ [p_name, Buffer.contents to_buf];
         Lwt.return ()
+    | _, `Dropped -> Lwt.return ()
     (* in the end ? *)
     | ( p_name
       , `Some_file (tmp_filename, raw_original_filename, wh, file_content_type)
