@@ -86,7 +86,7 @@ let ssl ri =
 
 let header ~name ~regexp:re =
   let regexp =
-    try Netstring_pcre.regexp ("^" ^ re ^ "$")
+    try Netstring_pcre.whole_string_regexp re
     with Failure _ ->
       Ocsigen.Extensions.badconfig
         "Bad regular expression [%s] in <header> condition" re
@@ -132,7 +132,7 @@ let protocol v ri =
 
 let path ~regexp:s =
   let regexp =
-    try Netstring_pcre.regexp ("^" ^ s ^ "$")
+    try Netstring_pcre.whole_string_regexp s
     with Failure _ ->
       Ocsigen.Extensions.badconfig
         "Bad regular expression [%s] in <path> condition" s
@@ -432,7 +432,7 @@ let parse_config parse_fun = function
     )
   | Element ("ifnotfound", [("code", s)], sub) -> (
       let ext = parse_fun sub in
-      let re = Netstring_pcre.regexp ("^" ^ s ^ "$") in
+      let re = Netstring_pcre.whole_string_regexp s in
       function
       | Ocsigen.Extensions.Req_found (_, r) ->
           Lwt.return (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return r))
@@ -508,7 +508,7 @@ let iffound instrs vh ci p = function
       Lwt.return (Ocsigen.Extensions.Ext_next err)
 
 let ifnotfound ?code instrs vh ci p =
-  let re = Option.map (fun s -> Netstring_pcre.regexp ("^" ^ s ^ "$")) code in
+  let re = Option.map Netstring_pcre.whole_string_regexp code in
   function
   | Ocsigen.Extensions.Req_found (_, r) ->
       Lwt.return (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return r))

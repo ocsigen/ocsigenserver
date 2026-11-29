@@ -436,7 +436,7 @@ let parse_config userconf _ : Ocsigen.Extensions.parse_config_aux =
                 )
               ; Configuration.attribute ~name:"regexp" (fun s ->
                     let s =
-                      try Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ s ^ "$")
+                      try Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp s
                       with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
                         badconfig
                           "Bad regexp \"%s\" in <static regexp=\"...\" />" s
@@ -445,7 +445,7 @@ let parse_config userconf _ : Ocsigen.Extensions.parse_config_aux =
                 )
               ; Configuration.attribute ~name:"code" (fun s ->
                     let c =
-                      try Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ s ^ "$")
+                      try Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp s
                       with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
                         badconfig "Bad regexp \"%s\" in <static code=\"...\" />"
                           s
@@ -499,16 +499,14 @@ let () =
     ~fun_site:(fun path _ -> parse_config path)
     ()
 
-(* TODO: fix names and types, preprocess as we do for XML *)
+(* TODO: fix names and types *)
 
 (* Registration for static linking: *)
-let preprocess s = "^" ^ s ^ "$"
-
 let run ?dir ?regexp ?dest ?code ?cache ?root ?(hide_dotfiles = true) () =
   let kind =
     kind dir
-      (Option.map (fun x -> Pcre.regexp (preprocess x)) regexp)
-      (Option.map (fun x -> Pcre.regexp (preprocess x)) code)
+      (Option.map Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp)
+      (Option.map Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp code)
       (Option.map
          (fun x -> Ocsigen.Extensions.parse_user_dir (rewrite_local_path None x))
          dest

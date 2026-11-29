@@ -7,9 +7,9 @@ Cors.run refuses a negative max_age, as the configuration file does:
   Cors.run ~max_age:0 () -> accepted
   Cors.run () -> accepted
 
-The headers that the extension adds. Under restricted/, only the origin
-http://a.example is allowed, and the other requests get Vary: Origin from
-<outputfilter>, as the manual recommends:
+The headers that the extension adds. Under restricted/, only the origins
+http://a.example and http://c.example are allowed, and the other requests get
+Vary: Origin from <outputfilter>, as the manual recommends:
 
   $ . ../server-test-helpers.sh
   $ free_ports 1
@@ -30,7 +30,7 @@ http://a.example is allowed, and the other requests get Vary: Origin from
   >     <deflate compress="only"><type>text/plain</type></deflate>
   >     <if><path regexp="restricted/.*"/>
   >       <then>
-  >         <if><header name="origin" regexp="http://a\.example"/>
+  >         <if><header name="origin" regexp="http://a\.example|http://c\.example"/>
   >           <then><cors/></then>
   >           <else>
   >             <outputfilter header="Vary" dest="Origin" replace="false"/>
@@ -112,6 +112,18 @@ Under restricted/, the allowed origin, another one, and no origin.
   vary: Origin
   vary: accept-encoding
   $ headers restricted/b.txt
+  HTTP/1.1 200 OK
+  vary: Origin
+  vary: accept-encoding
+
+Each branch of the alternation must match the whole origin. An origin that
+only starts with an allowed one is refused:
+
+  $ headers restricted/b.txt -H 'Origin: http://c.example'
+  HTTP/1.1 200 OK
+  access-control-allow-origin: http://c.example
+  vary: accept-encoding, origin
+  $ headers restricted/b.txt -H 'Origin: http://a.example.evil.net'
   HTTP/1.1 200 OK
   vary: Origin
   vary: accept-encoding

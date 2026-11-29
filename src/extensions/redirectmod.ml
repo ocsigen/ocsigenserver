@@ -29,7 +29,7 @@ type redirection =
   {r_regexp : Pcre.regexp; r_dest : string; r_full : bool; r_temp : bool}
 
 let create_redirection ?(full_url = true) ?(temporary = false) ~regexp r_dest =
-  let r_regexp = Pcre.regexp ("^" ^ regexp ^ "$") in
+  let r_regexp = Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp in
   {r_regexp; r_dest; r_full = full_url; r_temp = temporary}
 
 let attempt_redir {r_regexp; r_dest; r_full; r_temp} _err ri () =

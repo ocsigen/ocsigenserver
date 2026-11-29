@@ -128,7 +128,7 @@ let parse_config element =
   | Some dest ->
       gen
         (Regexp
-           ( Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ !regexp ^ "$")
+           ( Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp !regexp
            , dest
            , !fullrewrite
            )
@@ -144,7 +144,7 @@ let () =
 let run ?(continue = false) ?(full_rewrite = false) ~regexp dest () _ _ _ =
   gen
     (Regexp
-       ( Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ regexp ^ "$")
+       ( Ocsigen_base.Lib.Netstring_pcre.whole_string_regexp regexp
        , dest
        , full_rewrite
        )

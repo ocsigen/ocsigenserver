@@ -673,6 +673,16 @@ Bug fixes:
    error responses: the cookies of the secure sessions of Eliom were also sent
    in clear. Browsers refuse such cookies from a site served over HTTP
    (Chrome and Firefox make an exception for localhost, Safari does not).
+ * Security: the regular expressions of the configuration file now match the
+   whole string, as the manual says, also with a top-level alternation. The
+   extensions put ^ before them and $ after, so that a|b also matched every
+   string that starts with a: <header name="origin"
+   regexp="https://a\.org|https://b\.org"> of Accesscontrol accepted the
+   origin https://a.org.evil.net, and a rewriting kept the rest of the path.
+   This applies to Accesscontrol, Redirectmod, Revproxy, Rewritemod,
+   Staticmod and Userconf, and to their run and create_redirection functions.
+   A newline in the string, which the decoded path of <static regexp> can
+   contain, is no longer taken for its end either.
 
 ==== 8.0.0 (2026-09-24) ===
 
