@@ -111,6 +111,10 @@
  (deps response-framing/test.exe response-framing/client.exe))
 
 (cram
+ (applies_to revproxy-errors)
+ (deps revproxy-forwarding/raw.exe))
+
+(cram
  (applies_to revproxy-forwarding)
  (deps revproxy-forwarding/test.exe revproxy-forwarding/raw.exe))
 

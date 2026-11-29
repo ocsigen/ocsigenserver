@@ -3,7 +3,8 @@
    which Ocsigen Server would not send, then closes the connection. It serves
    one connection at a time. For /endless, it sends a body that does not end,
    until the connection is closed from the other side, and then says so on its
-   standard output. *)
+   standard output. For /reset, it resets the connection, as a server that
+   crashes. *)
 
 let responses =
   [ ( "/http-1.0"
@@ -47,6 +48,9 @@ let answer fd =
   skip_headers ic;
   match path with
   | "/endless" -> endless oc
+  | "/reset" ->
+      Unix.setsockopt_optint fd Unix.SO_LINGER (Some 0);
+      Unix.close fd
   | _ ->
       output_string oc
         (Option.value ~default:"HTTP/1.0 404 Not Found\r\n\r\n"

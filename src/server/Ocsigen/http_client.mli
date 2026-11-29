@@ -13,17 +13,19 @@ val call :
     request to [uri] on a connection of its own, as
     [Cohttp_lwt_unix.Client.call] does, with [ctx] ([Net.default_ctx] by
     default). The connection is closed when the call fails or, once the
-    response has arrived, when its body is read or [interrupted] resolves. The
-    result also holds a function that closes the connection at once, and ends
-    the body of the response with what was already received, for a body that
-    will not be read to its end.
+    response has arrived, when its body is read, or fails to be, or when
+    [interrupted] resolves. The result also holds a function that closes the
+    connection at once, and ends the body of the response with what was
+    already received, for a body that will not be read to its end.
 
     Unlike [Cohttp_lwt_unix.Client.call] in cohttp-lwt 6, a failure of the call
     only rejects the promise: cohttp raises it again outside of any promise,
     which stops the program
-    ({{:https://github.com/mirage/ocaml-cohttp/issues/1153}cohttp#1153}). Use
-    this function rather than [Cohttp_lwt_unix.Client.call] to give a [ctx]:
-    with one, cohttp does not use the function set by {!install}. *)
+    ({{:https://github.com/mirage/ocaml-cohttp/issues/1153}cohttp#1153}),
+    and its promise never resolves when the server resets the connection
+    before the response. Use this function rather than
+    [Cohttp_lwt_unix.Client.call] to give a [ctx]: with one, cohttp does not
+    use the function set by {!install}. *)
 
 val install : unit -> unit
 (** [install ()] makes the functions of [Cohttp_lwt_unix.Client] ([call],

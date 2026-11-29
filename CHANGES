@@ -347,6 +347,11 @@ Bug fixes:
      a 502.
    - the connection to the target is closed when the client leaves before
      the end of the response. It stayed open.
+   - a target that resets its connection before its response, as a server
+     that crashes, gives a 502. The request waited for ever, keeping its
+     connection, and the one to the target: enough of them made the server
+     refuse all connections. The same applies to the requests of
+     applications, sent with Cohttp_lwt_unix.Client without a ctx.
  * An existing file at the command pipe path is now used only if it is a named
    pipe that belongs to the user running the server. Anything else is refused,
    with an error in the logs, and the server runs without a command pipe; until
