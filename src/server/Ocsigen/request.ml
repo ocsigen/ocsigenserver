@@ -202,6 +202,7 @@ let to_cohttp ({r_meth; r_encoding; r_version; r_headers; _} as r) =
     ~headers:r_headers (uri r)
 
 exception Truncated_body
+exception Too_many_parameters = Multipart.Too_many_parameters
 
 let body = function
   | {r_body = {contents = `Unparsed body; _}; _} -> body

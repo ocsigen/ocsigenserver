@@ -1,9 +1,10 @@
 Size-valued configuration tags: the units accepted by parse_size_tag, and the
-wiring of each tag to its Config value. Then the defaults and the wiring of the
-connection tags and of <commandpipe> and <logdir>, and the log levels set by
+wiring of each tag to its Config value. Then the default, the values accepted and
+refused, and the wiring of <maxrequestbodyparams>, the defaults and the wiring
+of the connection tags and of <commandpipe> and <logdir>, and the log levels set by
 <loglevel> and by the logs: command of the command pipe. Then the warnings for
 the tags that have no effect, and the log levels set by the -vv option. Last,
-the check of the sizes given through the API.
+the check of the sizes and limits given through the API.
 
   $ ../parseconfig/test.exe 2>&1
   parse_size_tag:
@@ -35,6 +36,15 @@ the check of the sizes given through the API.
   <maxuploadfilesize>3MB -> 3000000
   <maxrequestbodysizeinmemory>1MB -> 1000000
   <maxrequestbodysizeinmemory>infinity -> max_int
+  
+  default request body parameters -> 1000
+  <maxrequestbodyparams>200 -> 200
+  <maxrequestbodyparams> 0  -> 0
+  <maxrequestbodyparams>infinity -> None
+  <maxrequestbodyparams>-1 -> Config_file_error: While parsing <maxrequestbodyparams> - -1 is not a valid value.
+  <maxrequestbodyparams>1k -> Config_file_error: While parsing <maxrequestbodyparams> - 1k is not a valid value.
+  <maxrequestbodyparams>1.5 -> Config_file_error: While parsing <maxrequestbodyparams> - 1.5 is not a valid value.
+  <maxrequestbodyparams> -> Config_file_error: While parsing <maxrequestbodyparams> -  is not a valid value.
   
   defaults -> keepalivetimeout 75, mindatarate 500, maxconnectionsperaddress 0
   <keepalivetimeout>20 -> 20
@@ -75,9 +85,10 @@ the check of the sizes given through the API.
   existing other source -> warning
   source created afterwards -> info
   
-  negative sizes from the API:
+  negative limits from the API:
   set_maxrequestbodysize (Some (-1L)) -> Invalid_argument: Config.set_maxrequestbodysize: negative size -1
   set_maxuploadfilesize (Some (-1L)) -> Invalid_argument: Config.set_maxuploadfilesize: negative size -1
+  set_maxrequestbodyparams (Some (-1)) -> Invalid_argument: Config.set_maxrequestbodyparams: negative number -1
   Server.host ~maxuploadfilesize:(Some (-1L)) -> Invalid_argument: Ocsigen.Server.host ~maxuploadfilesize: negative size -1
   set_maxrequestbodysize (Some 0L) -> accepted
   set_maxrequestbodysize None -> accepted

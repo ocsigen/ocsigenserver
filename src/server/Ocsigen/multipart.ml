@@ -14,6 +14,7 @@ let section = Logs.Src.create "ocsigen:server:multipart"
    in [scan_multipart_body_from_stream], which logs [reason]. *)
 exception Multipart_error of string
 exception Ocsigen_upload_forbidden
+exception Too_many_parameters
 
 let malformed_header = Multipart_error "a part has a malformed header"
 let match_end result = snd (Pcre.get_substring_ofs result 0)
@@ -145,7 +146,7 @@ let check_beginning_is_boundary ~boundary s =
       let islast = isdelim && long >= ldel + 2 && String.sub ss ldel 2 = "--" in
       Lwt.return (str2, isdelim, islast)
 
-let parse_parts ~boundary ~decode_part s uses_crlf =
+let parse_parts ?max_parts ~boundary ~decode_part s uses_crlf =
   (* PRE: [s] is at the beginning of the next part.  [uses_crlf] must
      be true if CRLF is used as EOL sequence, and false if only LF is
      used as EOL sequence.  *)
@@ -153,7 +154,17 @@ let parse_parts ~boundary ~decode_part s uses_crlf =
   let l_delimiter = String.length delimiter in
   (* The search for the delimiter is compiled once for all the parts. *)
   let substream = Ocsigen_base.Ocsigen_stream.substream delimiter in
-  let rec parse_parts s =
+  (* [check_count decoded] fails when [decoded] parts came already and the
+     next one would be beyond [max_parts], before its header is read, so that
+     it creates no file. *)
+  let check_count decoded =
+    match max_parts with
+    | Some max_parts when decoded >= max_parts -> Lwt.fail Too_many_parameters
+    | Some _ | None -> Lwt.return_unit
+  in
+  (* [decoded] parts come before [s]. *)
+  let rec parse_parts decoded s =
+    check_count decoded >>= fun () ->
     substream s >>= fun a ->
     decode_part a >>= fun s ->
     (* Now the position of [s] is at the beginning of the delimiter.
@@ -174,11 +185,12 @@ let parse_parts ~boundary ~decode_part s uses_crlf =
     else
       search_end_of_line s 2 >>= fun (s, k) ->
       (* [k]: Beginning of next part *)
-      Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k) >>= parse_parts
+      Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k)
+      >>= parse_parts (decoded + 1)
   in
-  parse_parts s
+  parse_parts 0 s
 
-let read_multipart_body ~boundary ~decode_part s =
+let read_multipart_body ?max_parts ~boundary ~decode_part s =
   (* Check whether s directly begins with a boundary *)
   check_beginning_is_boundary ~boundary s >>= fun (s, b, islast) ->
   if islast
@@ -192,7 +204,7 @@ let read_multipart_body ~boundary ~decode_part s =
     in
     Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k_eol) >>= fun s ->
     (* Begin with first part: *)
-    parse_parts ~boundary ~decode_part s uses_crlf
+    parse_parts ?max_parts ~boundary ~decode_part s uses_crlf
   else
     (* Look for the first boundary *)
     search_first_boundary ~boundary s >>= fun (s, k_eob) ->
@@ -202,7 +214,7 @@ let read_multipart_body ~boundary ~decode_part s =
     in
     Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k_eol) >>= fun s ->
     (* Begin with first part: *)
-    parse_parts ~boundary ~decode_part s uses_crlf
+    parse_parts ?max_parts ~boundary ~decode_part s uses_crlf
 
 let empty_stream =
   Ocsigen_base.Ocsigen_stream.get
@@ -257,13 +269,14 @@ let reject_body reason =
   Logs.info ~src:section (fun fmt -> fmt "Multipart body rejected: %s" reason);
   Lwt.fail Ocsigen_base.Lib.Ocsigen_Bad_Request
 
-let scan_multipart_body_from_stream ?max_size ~boundary ~create ~add ~stop s =
+let scan_multipart_body_from_stream
+    ?max_size ?max_parts ~boundary ~create ~add ~stop s =
   let decode_part = decode_part ~max_size ~create ~add ~stop in
   Lwt.catch
     (fun () ->
       (* read the multipart body: *)
       Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
-      read_multipart_body ~boundary ~decode_part s
+      read_multipart_body ?max_parts ~boundary ~decode_part s
     )
     (function
       | Ocsigen_base.Ocsigen_stream.Stream_too_small ->
@@ -391,6 +404,26 @@ type file_info =
 
 type post_data = (string * string) list * (string * file_info) list
 
+(* [count_parameters s] is the number of parameters of the urlencoded body [s],
+   counted without decoding it. [Uri.query_of_encoded] splits it at each "&",
+   and then the value of each piece, after its first "=", at each ",". A piece
+   without "=" gives no parameter, but costs as much to decode, so it counts
+   as one. *)
+let count_parameters = function
+  | "" -> 0
+  | s ->
+      let count, (_ : bool) =
+        String.fold_left
+          (fun ((count, in_value) as acc) -> function
+            | '&' -> count + 1, false
+            | '=' -> count, true
+            | ',' when in_value -> count + 1, true
+            | _ -> acc
+          )
+          (1, false) s
+      in
+      count
+
 let post_params_form_urlencoded body_gen _ _ =
   Lwt.catch
     (fun () ->
@@ -401,13 +434,17 @@ let post_params_form_urlencoded body_gen _ _ =
         (Config.get_maxrequestbodysizeinmemory ())
         body
       >>= fun r ->
-      let r = Ocsigen_base.Lib.Url.fixup_url_string r in
-      let l =
-        Uri.query_of_encoded r
-        |> List.map (fun (s, l) -> List.map (fun v -> s, v) l)
-        |> List.concat
-      in
-      Lwt.return (l, [])
+      match Config.get_maxrequestbodyparams () with
+      | Some max_params when count_parameters r > max_params ->
+          Lwt.fail Too_many_parameters
+      | Some _ | None ->
+          let r = Ocsigen_base.Lib.Url.fixup_url_string r in
+          let l =
+            Uri.query_of_encoded r
+            |> List.map (fun (s, l) -> List.map (fun v -> s, v) l)
+            |> List.concat
+          in
+          Lwt.return (l, [])
     )
     (function
       | Ocsigen_base.Ocsigen_stream.String_too_large ->
@@ -492,7 +529,9 @@ let post_params_multipart_form_data
         Unix.close wh;
         Lwt.return ()
   in
-  scan_multipart_body_from_stream ?max_size ~boundary ~create ~add ~stop body
+  scan_multipart_body_from_stream ?max_size
+    ?max_parts:(Config.get_maxrequestbodyparams ())
+    ~boundary ~create ~add ~stop body
   >>= fun () ->
   (*VVV Does scan_multipart_body_from_stream read until the end or
     only what it needs?  If we do not consume here, the following

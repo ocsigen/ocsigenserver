@@ -104,6 +104,7 @@ val start :
   -> ?filebuffersize:int
   -> ?maxrequestbodysize:int64 option
   -> ?maxrequestbodysizeinmemory:int
+  -> ?maxrequestbodyparams:int option
   -> ?bindir:string
   -> ?extdir:string
   -> ?command_pipe:string
@@ -116,9 +117,10 @@ val start :
     It takes as main parameter a list of virtual hosts (see {!host} below). 
 
 Options behave exactly like their {{!page-"config"}configuration file}
-counterparts. Raises [Invalid_argument] if [maxuploadfilesize] or
-[maxrequestbodysize] is negative. The default charset is utf-8 unless
-[default_charset] gives another one, or [None] for no charset.
+counterparts. Raises [Invalid_argument] if [maxuploadfilesize],
+[maxrequestbodysize] or [maxrequestbodyparams] is negative. The default
+charset is utf-8 unless [default_charset] gives another one, or [None] for no
+charset.
 *)
 
 type instruction =

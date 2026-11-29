@@ -29,6 +29,9 @@ let tags =
   ; "maxrequestbodysize", "1MB", option Int64.to_string C.get_maxrequestbodysize
   ; "maxrequestbodysizeinmemory", "1kB", int C.get_maxrequestbodysizeinmemory
   ; "maxuploadfilesize", "1kB", option Int64.to_string C.get_maxuploadfilesize
+  ; ( "maxrequestbodyparams"
+    , "10"
+    , option string_of_int C.get_maxrequestbodyparams )
   ; "commandpipe", "local.cmd", option Fun.id C.get_command_pipe
   ; "shutdowntimeout", "1", option string_of_float C.get_shutdown_timeout
   ; "debugmode", "", bool C.get_debugmode

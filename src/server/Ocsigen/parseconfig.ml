@@ -149,6 +149,17 @@ let parse_size_tag tag s =
          ("While parsing <" ^ tag ^ "> - " ^ s ^ " is not a valid size.")
       )
 
+(* [parse_count_tag tag s] is the number [s], or [None] for "infinity". *)
+let parse_count_tag =
+  blah_of_string (function
+    | "infinity" -> None
+    | s -> (
+      match Stdlib.int_of_string s with
+      | n when n >= 0 -> Some n
+      | _ -> failwith "Parseconfig.parse_count_tag"
+    )
+  )
+
 let rec parse_string = function
   | [] -> ""
   | PCData s :: l -> s ^ parse_string l
@@ -602,6 +613,9 @@ and later_pass = function
       later_pass ll
   | Element (("maxuploadfilesize" as st), [], p) :: ll ->
       set_maxuploadfilesize (parse_size_tag st (parse_string_tag st p));
+      later_pass ll
+  | Element (("maxrequestbodyparams" as st), [], p) :: ll ->
+      set_maxrequestbodyparams (parse_count_tag st (parse_string_tag st p));
       later_pass ll
   | Element (("commandpipe" as st), [], p) :: ll ->
       set_command_pipe (parse_string_tag st p);

@@ -470,6 +470,31 @@ v}
 The value may be "infinity" or written using SI or binary units, e.g. 10 10B 10kB 10kiB 10MiB 10TB ... (or 10o 10ko ...) (default in bytes when no unit is specified). The value "infinity" removes the in-memory limit, so the body is then bounded only by [<maxrequestbodysize>].
 
 
+{3 [<maxrequestbodyparams>] : maximum number of parameters in a request body}
+
+This is the maximum number of parameters of a request body: the fields and
+files of a [multipart/form-data] body together, or the parameters of an
+[application/x-www-form-urlencoded] one. A body with more is rejected with HTTP
+status 413 (Content Too Large), and the reason is logged at the info level. A
+multipart body is rejected as soon as the part beyond the limit starts, and the
+files of the parts before it are removed. A urlencoded body is counted before it
+is decoded: one parameter for each piece between two [&], even empty, and one
+more for each comma in its value, unless it is encoded as [%2C], as browsers and
+Eliom do. The default is 1000, as in Go, Django or PHP.
+
+Even when it fits in [<maxrequestbodysize>], a body of many small parameters
+keeps the server busy while it is decoded, and each file of a multipart body
+creates a temporary file in [<uploaddir>]. Raise this value if legitimate forms
+have more fields.
+
+Example:
+{v
+<maxrequestbodyparams>5000</maxrequestbodyparams>
+v}
+
+The value is a number, or "infinity" for no limit.
+
+
 {3 [<mimefile>] : MIME type file}
 
 

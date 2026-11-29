@@ -324,6 +324,13 @@ let handler
                  <maxuploadfilesize> configuration options)"
           );
           None, `Request_entity_too_large, None, Ocsigen_cookie_map.empty
+      | Request.Too_many_parameters ->
+          Logs.info ~src:section (fun fmt ->
+              fmt
+                "Request body with too many parameters (see the \
+                 <maxrequestbodyparams> configuration option)"
+          );
+          None, `Request_entity_too_large, None, Ocsigen_cookie_map.empty
       | Ocsigen_base.Lib.Input_is_too_large ->
           Logs.warn ~src:section (fun fmt ->
               fmt

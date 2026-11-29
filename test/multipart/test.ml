@@ -6,7 +6,9 @@
    logged. [post_params]: a body with many parts is decoded in linear time,
    keeping their order, and the search for the boundary is compiled once for
    all the parts; parts that are all received already are decoded on a small
-   stack. *)
+   stack; a body with more parameters than <maxrequestbodyparams> is refused,
+   a multipart one before the part beyond the limit creates a file, and the
+   parameters of a urlencoded one are counted before it is decoded. *)
 
 module S = Ocsigen_base.Ocsigen_stream
 
@@ -18,6 +20,7 @@ let () =
     | Add_failed -> Some "Add_failed"
     | Stop_failed n -> Some (Printf.sprintf "Stop_failed %d" n)
     | Ocsigen_base.Lib.Ocsigen_Bad_Request -> Some "Bad request"
+    | Ocsigen.Multipart.Too_many_parameters -> Some "Too_many_parameters"
     | _ -> None
   )
 
@@ -177,11 +180,99 @@ let show_small_stack () =
   in
   Printf.printf "%d parts on a small stack: %s\n" n result
 
-let show_many_parts () =
+(* [with_upload_dir f] runs [f] with the directory [upload_dir] created. *)
+let with_upload_dir f =
   Sys.mkdir upload_dir 0o700;
-  Fun.protect
-    ~finally:(fun () -> Sys.rmdir upload_dir)
-    (fun () ->
+  Fun.protect ~finally:(fun () -> Sys.rmdir upload_dir) f
+
+(* [decode_limited content_type body max] decodes [body] with at most [max]
+   parameters: the number of parameters and files it gives, or the error, and
+   the number of files created. *)
+let decode_limited content_type body max =
+  Ocsigen.Config.set_maxrequestbodyparams (Some max);
+  let uploaded = ref [] in
+  match
+    Ocsigen.Multipart.post_params ~content_type
+      ~on_file:(fun f -> uploaded := f :: !uploaded)
+      (Cohttp_lwt.Body.of_string body)
+  with
+  | None -> failwith "body not decoded"
+  | Some decode_body ->
+      let result =
+        Fun.protect
+          ~finally:(fun () -> List.iter Sys.remove !uploaded)
+          (fun () ->
+            Lwt_main.run
+              (Lwt.catch
+                 (fun () ->
+                   Lwt.map
+                     (fun (params, files) ->
+                       Printf.sprintf "%d parameters and %d files"
+                         (List.length params) (List.length files)
+                     )
+                     (decode_body (Some upload_dir) None)
+                 )
+                 (fun e -> Lwt.return (Printexc.to_string e))
+              )
+          )
+      in
+      Printf.sprintf "%s, %d file(s) created" result (List.length !uploaded)
+
+(* A multipart body of 4 parts, a field and a file alternately, is decoded
+   with a limit of 4 parameters. With a limit of 3, it is refused after the
+   file of the second part is created, and before the one of the fourth. *)
+let show_multipart_limit () =
+  let part i =
+    if i mod 2 = 0
+    then
+      Printf.sprintf
+        "--B\r\nContent-Disposition: form-data; name=\"p%d\"\r\n\r\n%d\r\n" i i
+    else
+      Printf.sprintf
+        "--B\r\n\
+         Content-Disposition: form-data; name=\"f\"; filename=\"%d\"\r\n\
+         \r\n\
+         %d\r\n"
+        i i
+  in
+  let body = String.concat "" (List.init 4 part) ^ "--B--\r\n" in
+  with_upload_dir (fun () ->
+      List.iter
+        (fun max ->
+          Printf.printf "4 multipart parts, at most %d -> %s\n" max
+            (decode_limited
+               (("multipart", "form-data"), ["boundary", "B"])
+               body max
+            )
+        )
+        [4; 3; 0]
+  )
+
+(* The parameters of a urlencoded body are counted as [Uri.query_of_encoded]
+   splits it: at each "&", and at each "," after the first "=". A piece without
+   "=" counts too, although it gives no parameter. Each body is decoded with a
+   limit of the number [n] of its parameters, and refused with one less. *)
+let show_urlencoded_limit () =
+  let content_type = ("application", "x-www-form-urlencoded"), [] in
+  List.iter
+    (fun (body, n) ->
+      List.iter
+        (fun max ->
+          Printf.printf "%S, at most %d -> %s\n" body max
+            (decode_limited content_type body max)
+        )
+        (if n > 0 then [n; n - 1] else [n])
+    )
+    [ "a=1&b=2&c=3", 3
+    ; "a=1,2&b=,&c=,x,", 7
+    ; "a&b=1&&=2&c&d=e=f,g", 7
+    ; "a,b", 1
+    ; "&&&", 4
+    ; "", 0
+    ]
+
+let show_many_parts () =
+  with_upload_dir (fun () ->
       let small = 5_000 in
       let a_small = check_many_parts small in
       let a_large = check_many_parts (4 * small) in
@@ -199,16 +290,20 @@ let show_many_parts () =
           then "less than 20 KB"
           else Printf.sprintf "%.0f bytes" per_part
         )
-    )
+  )
 
 let () =
   Logs.set_reporter (Logs.format_reporter ~dst:Format.std_formatter ());
+  (* The bodies of the tests of the decoding time have many parameters. *)
+  Ocsigen.Config.set_maxrequestbodyparams None;
   show_small_stack ();
   show ~add_fails:false ~stop_fails:false;
   show ~add_fails:false ~stop_fails:true;
   show ~add_fails:true ~stop_fails:false;
   show ~add_fails:true ~stop_fails:true;
   show_many_parts ();
+  show_multipart_limit ();
+  show_urlencoded_limit ();
   Logs.Src.set_level Ocsigen.Multipart.section (Some Logs.Info);
   show_malformed "--B\r\nfoo\r\n\r\nx\r\n--B--\r\n";
   show_malformed "--B\r\n Content-Disposition: form-data\r\n\r\nx\r\n--B--\r\n";

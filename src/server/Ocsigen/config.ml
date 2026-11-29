@@ -85,6 +85,7 @@ let filebuffersize = ref 8192
 let maxrequestbodysize = ref (Some (Int64.of_int 8000000))
 let maxrequestbodysizeinmemory = ref 1_048_576 (* 1 MiB *)
 let maxuploadfilesize = ref (Some (Int64.of_int 2000000))
+let maxrequestbodyparams = ref (Some 1000)
 let defaultcharset = ref (Some "utf-8")
 let debugmode = ref false
 let disablepartialrequests = ref false
@@ -155,6 +156,17 @@ let set_maxrequestbodysize i =
   maxrequestbodysize := checked_size "Config.set_maxrequestbodysize" i
 
 let set_maxrequestbodysizeinmemory i = maxrequestbodysizeinmemory := i
+
+let set_maxrequestbodyparams n =
+  maxrequestbodyparams :=
+    match n with
+    | Some n when n < 0 ->
+        invalid_arg
+          (Printf.sprintf "Config.set_maxrequestbodyparams: negative number %d"
+             n
+          )
+    | n -> n
+
 let set_default_charset o = defaultcharset := o
 let set_bindir o = bindir := o
 let set_extdir o = extdir := o
@@ -205,6 +217,7 @@ let get_filebuffersize () = !filebuffersize
 let get_maxuploadfilesize () = !maxuploadfilesize
 let get_maxrequestbodysize () = !maxrequestbodysize
 let get_maxrequestbodysizeinmemory () = !maxrequestbodysizeinmemory
+let get_maxrequestbodyparams () = !maxrequestbodyparams
 let get_default_charset () = !defaultcharset
 let get_bindir () = !bindir
 let get_extdir () = !extdir
@@ -263,6 +276,7 @@ let save_settings () =
   ; saved filebuffersize
   ; saved maxrequestbodysize
   ; saved maxrequestbodysizeinmemory
+  ; saved maxrequestbodyparams
   ; saved maxuploadfilesize
   ; saved command_pipe
   ; saved shutdowntimeout

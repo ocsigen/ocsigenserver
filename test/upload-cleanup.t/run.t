@@ -120,6 +120,24 @@ parameters are malformed, so they are read again with every backslash kept:
   f\ a.txt true
   $ ls uploads
 
+A body has at most 3 parameters here (<maxrequestbodyparams>), fields and
+files together. One more is refused with 413 (Content Too Large), and the
+files of the parts before it are removed all the same. The parameters of a
+urlencoded body are counted too:
+
+  $ post -F a=1 -F f=@a.txt -F g=@a.txt
+  f a.txt true
+  g a.txt true
+  $ post -F a=1 -F f=@a.txt -F g=@a.txt -F b=2 -o /dev/null -w '%{http_code}\n'
+  413
+  $ ls uploads
+  $ raw 'a=1&b=2&c=3' application/x-www-form-urlencoded
+  200
+  $ raw 'a=1&b=2&c=3&d=4' application/x-www-form-urlencoded
+  413
+  $ grep -c 'Request body with too many parameters' server.log
+  2
+
 The reasons are logged:
 
   $ sed -n 's/.*Multipart body rejected: //p' server.log
