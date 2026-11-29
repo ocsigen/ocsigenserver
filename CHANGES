@@ -352,6 +352,8 @@ Bug fixes:
      connection, and the one to the target: enough of them made the server
      refuse all connections. The same applies to the requests of
      applications, sent with Cohttp_lwt_unix.Client without a ctx.
+   - a target that gives no response is logged as a warning, not as an
+     error: the server itself works.
  * An existing file at the command pipe path is now used only if it is a named
    pipe that belongs to the user running the server. Anything else is refused,
    with an error in the logs, and the server runs without a command pipe; until

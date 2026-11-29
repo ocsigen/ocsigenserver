@@ -1,6 +1,6 @@
-When Revproxy gets no response from its target, the client gets a 502, and
-the error log says why, without the path and query of the request. Nothing
-listens on port 1 of the target. Self-contained POSIX sh.
+When Revproxy gets no response from its target, the client gets a 502, and a
+warning in the log says why, without the path and query of the request.
+Nothing listens on port 1 of the target. Self-contained POSIX sh.
 
   $ . ../server-test-helpers.sh
   $ free_ports 3

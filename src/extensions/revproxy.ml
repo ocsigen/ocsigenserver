@@ -184,7 +184,7 @@ let gen dir = function
                       Uri.make ?scheme:(Uri.scheme target)
                         ?host:(Uri.host target) ?port:(Uri.port target) ()
                     in
-                    Logs.err ~src:section (fun fmt ->
+                    Logs.warn ~src:section (fun fmt ->
                         fmt "Cannot get a response from %s: %s"
                           (Uri.to_string server) (Printexc.to_string exn)
                     );
