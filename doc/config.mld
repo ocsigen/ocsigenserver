@@ -314,6 +314,8 @@ one-command modes. This suits a server run by systemd, or deployed as a
 statically linked program. The access lines go to the standard output in the
 very same Combined Log Format, and the silent ([-s]) and daemon ([-d]) modes,
 which redirect the standard output and error to [/dev/null], are refused.
+The configuration file installed by default gives [<logdir>] only as a
+comment: uncomment it to log to files.
 
 Example :
 
