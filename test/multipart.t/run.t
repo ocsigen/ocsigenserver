@@ -7,8 +7,10 @@ A body with many parts is decoded in an amount of work (measured by the
 memory allocated) linear in their number, and the parts keep their order.
 A part allocates little, as the search for the boundary is compiled once
 for all the parts.
+Parts that are all received already are decoded on a small stack.
 
   $ ../multipart/test.exe 2>&1
+  100000 parts on a small stack: 100000 parameters and 0 files
   add succeeds, stop succeeds -> ok, stop called 1 time(s)
   add succeeds, stop fails -> Stop_failed 1, stop called 1 time(s)
   add fails, stop succeeds -> Add_failed, stop called 1 time(s)

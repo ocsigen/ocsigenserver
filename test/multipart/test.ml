@@ -5,7 +5,8 @@
    error is logged. A malformed body is a bad request, and the reason is
    logged. [post_params]: a body with many parts is decoded in linear time,
    keeping their order, and the search for the boundary is compiled once for
-   all the parts. *)
+   all the parts; parts that are all received already are decoded on a small
+   stack. *)
 
 module S = Ocsigen_base.Ocsigen_stream
 
@@ -69,10 +70,12 @@ let is_file i = i mod file_every = file_every - 1
 let param_name i = Printf.sprintf "p%d" (i mod 7)
 let file_name i = Printf.sprintf "file%d" i
 
-let many_parts_body n =
+(* [many_parts_body ?files n] is a body of [n] parts, of which every
+   [file_every]th is a file if [files] (the default). *)
+let many_parts_body ?(files = true) n =
   let b = Buffer.create (n * 64) in
   for i = 0 to n - 1 do
-    if is_file i
+    if files && is_file i
     then
       Printf.bprintf b
         "--B\r\n\
@@ -99,11 +102,12 @@ let chunks s =
 
 let upload_dir = "uploads"
 
-(* [decode n] is the post data of a body of [n] parts, and the number of bytes
-   allocated to decode it. *)
-let decode n =
+(* [decode ?files n] is the post data of [many_parts_body ?files n], and the
+   number of bytes allocated to decode it. *)
+let decode ?files n =
   let body =
-    Cohttp_lwt.Body.of_stream (Lwt_stream.of_list (chunks (many_parts_body n)))
+    Cohttp_lwt.Body.of_stream
+      (Lwt_stream.of_list (chunks (many_parts_body ?files n)))
   in
   let uploaded = ref [] in
   match
@@ -149,6 +153,30 @@ let check_many_parts n =
     );
   allocated
 
+(* [show_small_stack ()] decodes a body of many parts that are all received
+   already, so that nothing waits, on a stack of 32,768 words. The stack used
+   to grow with the number of parts. The body has no files, as each one makes
+   the decoding wait, which empties the stack. With OCaml 4, [Gc.set] does not
+   limit the stack of native code, so this test only detects a much deeper
+   stack there. It runs before the other tests: a stack never shrinks, and its
+   limit is checked only when it grows. *)
+let show_small_stack () =
+  let n = 100_000 in
+  let control = Gc.get () in
+  let result =
+    Fun.protect
+      ~finally:(fun () -> Gc.set control)
+      (fun () ->
+        Gc.set {control with stack_limit = 32_768};
+        match decode ~files:false n with
+        | (params, files), _ ->
+            Printf.sprintf "%d parameters and %d files" (List.length params)
+              (List.length files)
+        | exception Stack_overflow -> "stack overflow"
+      )
+  in
+  Printf.printf "%d parts on a small stack: %s\n" n result
+
 let show_many_parts () =
   Sys.mkdir upload_dir 0o700;
   Fun.protect
@@ -175,6 +203,7 @@ let show_many_parts () =
 
 let () =
   Logs.set_reporter (Logs.format_reporter ~dst:Format.std_formatter ());
+  show_small_stack ();
   show ~add_fails:false ~stop_fails:false;
   show ~add_fails:false ~stop_fails:true;
   show ~add_fails:true ~stop_fails:false;
