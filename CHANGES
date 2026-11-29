@@ -94,6 +94,17 @@ Incompatible changes:
    trust headers that any client can send. Such a file now gets a 500, and
    the error log says which directive was refused (it used to report the
    refusals of Extendconfiguration as syntax errors).
+ * The errors of Userconf are logged "for path /a/b" instead of "for url ...":
+   the log gives the path of the request, without its host and query string.
+ * When a user configuration file does not answer a request, the directives
+   that follow Userconf get the request as it came. They used to get the
+   settings of the user file and the path that Userconf gave the request: a
+   user could enable directory listings, or choose the upload directory, for
+   the directives of the main configuration file that follow Userconf, and
+   make them see another path than the one of the request. The same holds when
+   the user file answers: the filters that follow see the request as it came.
+   The error log of Userconf also gives the path as it came, which names the
+   user.
  * Accesscontrol: <allow-forward-for/> takes as the client the last address of
    X-Forwarded-For, the one that the proxy added, instead of the first one,
    which the client can choose when the proxy keeps the header it sent (nginx
