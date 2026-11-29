@@ -66,6 +66,17 @@ HTTP/1.1 http://example.org/, (no field): missing Host
 "X-A: a\nb": false
 "X-A: a\027b": false
 "X-A: a\127b": false
+== valid_target
+"/a/b?c=d": true
+"*": true
+"http://example.org/a": true
+"/a|b\195\169": true
+"/a\000b": false
+"/a\tb": false
+"/a\rb": false
+"/a\027b": false
+"/a\127b": false
+"/a b": false
 == request_method
 "GET": "GET"
 "PROPFIND": "PROPFIND"

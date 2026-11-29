@@ -369,6 +369,8 @@ let handler
     | None -> `Reject (`Bad_request, "invalid method")
     | Some _ when not (Ocsigen_http.Http1.valid_field_values headers) ->
         `Reject (`Bad_request, "control character in a header field value")
+    | Some _ when not (Ocsigen_http.Http1.valid_target target) ->
+        `Reject (`Bad_request, "control character in the request target")
     | Some `CONNECT ->
         (* The server is not a forward proxy. *)
         `Reject (`Not_implemented, "CONNECT is not supported")
