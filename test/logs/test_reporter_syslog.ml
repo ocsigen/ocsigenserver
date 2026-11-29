@@ -149,6 +149,22 @@ let () =
       ^ "third line\n\n"
     )
 
+(* The control characters other than newlines and tabs, and the C1 controls,
+   are escaped, in syslog and on stderr. *)
+let () =
+  let (), printed =
+    captured_stderr (fun () ->
+        reporter.Logs.report src Logs.Warning ~over:ignore Fun.id (fun m ->
+            m "%s" "a\027[2J\rb\xc2\x9bc"
+        )
+    )
+  in
+  let received = receive () in
+  let escaped = "a\\x1b[2J\\x0db\\xc2\\x9bc" in
+  if
+    not (Log_test.contains received escaped && Log_test.contains printed escaped)
+  then Log_test.fail "not escaped\nsyslog: %S\nstderr: %S" received printed
+
 (* A header wider than the maximal indentation of Format does not put the
    message on a line of its own. *)
 let () =

@@ -119,23 +119,9 @@ module Access_log = struct
       sign (off / 60) (off mod 60)
 
   (* Escape characters that would break the format or allow log injection in
-     attacker-controlled fields (request line, Referer, User-Agent). *)
-  let escape s =
-    let buf = Buffer.create (String.length s) in
-    String.iter
-      (fun c ->
-        match c with
-        | '"' -> Buffer.add_string buf "\\\""
-        | '\\' -> Buffer.add_string buf "\\\\"
-        | '\n' -> Buffer.add_string buf "\\n"
-        | '\r' -> Buffer.add_string buf "\\r"
-        | '\t' -> Buffer.add_string buf "\\t"
-        | c when Char.code c < 0x20 || Char.code c = 0x7f ->
-            Buffer.add_string buf (Printf.sprintf "\\x%02x" (Char.code c))
-        | c -> Buffer.add_char buf c
-      )
-      s;
-    Buffer.contents buf
+     attacker-controlled fields (request line, Referer, User-Agent), and what
+     a terminal could act on, as in the other logs. *)
+  let escape = Messages.escape_access_field
 
   let line request response =
     let quoted s = "\"" ^ escape s ^ "\"" in

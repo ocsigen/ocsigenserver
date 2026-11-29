@@ -170,10 +170,129 @@ let pp_prefix ppf (src, level, header) =
   Format.fprintf ppf "%t: %s: %a " pp_date (Logs.Src.name src) Logs.pp_header
     (level, header)
 
+let hex_digits = "0123456789abcdef"
+
+(* [add_hex_escape buffer c] adds [c] to [buffer] as [\xhh], as in the
+   access log of Apache. *)
+let add_hex_escape buffer c =
+  let code = Char.code c in
+  Buffer.add_string buffer "\\x";
+  Buffer.add_char buffer hex_digits.[code lsr 4];
+  Buffer.add_char buffer hex_digits.[code land 15]
+
+(* [is_ascii_control c] is [true] for the control characters of ASCII, DEL
+   included. *)
+let is_ascii_control = function '\000' .. '\031' | '\127' -> true | _ -> false
+
+(* [is_unsafe_to_show u] is [true] for the characters other than ASCII that
+   a terminal or a log viewer may act on instead of showing them: the C1
+   controls, such as CSI and NEL; the bidirectional formatting characters
+   (Bidi_Control of Unicode: the marks ALM, LRM and RLM, the embeddings,
+   overrides and isolates), which can reorder what is shown, and the
+   deprecated format controls next to them; and the line and paragraph
+   separators, which some viewers show as a new line. *)
+let is_unsafe_to_show u =
+  let u = Uchar.to_int u in
+  (u >= 0x80 && u <= 0x9f)
+  || u = 0x061c || u = 0x200e || u = 0x200f || u = 0x2028 || u = 0x2029
+  || (u >= 0x202a && u <= 0x202e)
+  || (u >= 0x2066 && u <= 0x206f)
+
+(* How an ASCII character is written: as it is, as [\xhh], or as the given
+   escape. *)
+type ascii_escape = Keep | Hex | Escape of string
+
+(* [escape_unsafe ascii s] is [s] with each ASCII character [c] written as
+   [ascii c] says, and with the characters for which [is_unsafe_to_show]
+   holds, and the bytes that are not valid UTF-8, written as [\xhh], one
+   escape per byte. Valid UTF-8 text is kept as it is. *)
+let escape_unsafe ascii s =
+  let needs_escape c = c >= '\128' || ascii c <> Keep in
+  if not (String.exists needs_escape s)
+  then s
+  else
+    let escaped = Buffer.create (String.length s + 16) in
+    (* [add i] adds the character that starts at [i], escaped if needed, and
+       is the position of the next one. *)
+    let add i =
+      let c = s.[i] in
+      if c < '\128'
+      then (
+        ( match ascii c with
+        | Keep -> Buffer.add_char escaped c
+        | Hex -> add_hex_escape escaped c
+        | Escape e -> Buffer.add_string escaped e
+        );
+        i + 1
+      )
+      else
+        let decoded = String.get_utf_8_uchar s i in
+        let length = Uchar.utf_decode_length decoded in
+        let shown =
+          Uchar.utf_decode_is_valid decoded
+          && not (is_unsafe_to_show (Uchar.utf_decode_uchar decoded))
+        in
+        if shown
+        then Buffer.add_substring escaped s i length
+        else String.iter (add_hex_escape escaped) (String.sub s i length);
+        i + length
+    in
+    let rec loop i = if i < String.length s then loop (add i) in
+    loop 0; Buffer.contents escaped
+
+(* [escape_text s] is [s] as written in the logs: [escape_unsafe] keeps its
+   newlines and tabs, and escapes its other control characters. *)
+let escape_text =
+  escape_unsafe (function
+    | '\t' | '\n' -> Keep
+    | c -> if is_ascii_control c then Hex else Keep
+  )
+
+(* [escape_access_field s] is [s] as written between double quotes in the
+   access log: [escape_unsafe] with the escapes of ASCII of the access log
+   of Apache, so that a field cannot end early or take several lines. *)
+let escape_access_field =
+  escape_unsafe (function
+    | '"' -> Escape "\\\""
+    | '\\' -> Escape "\\\\"
+    | '\n' -> Escape "\\n"
+    | '\r' -> Escape "\\r"
+    | '\t' -> Escape "\\t"
+    | c -> if is_ascii_control c then Hex else Keep
+  )
+
+(* [log_line (src, level, header) msg] is the log line of [msg], after the
+   prefix printed by [pp_prefix]. The lines of [msg] after the first one,
+   whether they come from break hints or from newlines printed by [%s], are
+   indented to the column where [msg] starts, so that a message cannot write
+   a line that looks like another message. Empty lines stay empty, with no
+   trailing spaces. Control characters are escaped, in the prefix newlines
+   too. *)
+let log_line prefix_args msg =
+  let prefix =
+    escape_unsafe
+      (fun c -> if is_ascii_control c then Hex else Keep)
+      (Format.asprintf "%a" pp_prefix prefix_args)
+  in
+  let msg = escape_text msg in
+  if not (String.contains msg '\n')
+  then prefix ^ msg ^ "\n"
+  else
+    let indentation = String.make (String.length prefix) ' ' in
+    let indent i line =
+      if i = 0
+      then prefix ^ line
+      else if line = ""
+      then ""
+      else indentation ^ line
+    in
+    String.concat "\n" (List.mapi indent (String.split_on_char '\n' msg)) ^ "\n"
+
 (* [reporter sinks] writes each message, whole and in one call, to the
    destinations [sinks level]. A message without destination is not
    formatted. A message logged by a printer is written before the message it
-   prints. *)
+   prints. The message is laid out from column 0, then its lines are
+   indented by [log_line]. *)
 let reporter sinks =
   let report src level ~over k msgf =
     match sinks level with
@@ -181,30 +300,15 @@ let reporter sinks =
     | sinks ->
         msgf @@ fun ?header ?tags:_ fmt ->
         Format.kasprintf
-          (fun line ->
+          (fun msg ->
+            let line = log_line (src, level, header) msg in
             List.iter (fun sink -> Sink.write sink line) sinks;
             over ();
             k ()
           )
-          ("%a@[" ^^ fmt ^^ "@]@.")
-          pp_prefix (src, level, header)
+          fmt
   in
   {Logs.report}
-
-(* [indented_line prefix msg] is the log line of [msg] after [prefix]. The
-   lines of [msg] after the first one are indented to the column where [msg]
-   starts, newlines printed by [%s] included. Empty lines stay empty, with no
-   trailing spaces. *)
-let indented_line prefix msg =
-  let indentation = String.make (String.length prefix) ' ' in
-  let indent i line =
-    if i = 0
-    then prefix ^ line
-    else if line = ""
-    then ""
-    else indentation ^ line
-  in
-  String.concat "\n" (List.mapi indent (String.split_on_char '\n' msg)) ^ "\n"
 
 (* [Logs_syslog] formats every message in one buffer, shared by its
    reporters, and keeps the state of its connection: [syslog_mutex]
@@ -215,14 +319,11 @@ let indented_line prefix msg =
 let syslog_mutex = Mutex.create ()
 
 (* The message is formatted once, so that its printers run once, from column
-   0, as with [Logs_syslog] alone. The line written to [stderr] has the
-   prefix of the other modes, then this message with its lines indented by
-   [indented_line]. It differs from the line of [reporter] in three ways:
-   break hints may make its lines longer, the newlines printed by [%s] are
-   indented, and a wide prefix does not put the message on a line of its
-   own. The tags are printed before the message is sent, so that a message
-   logged by a tag printer comes first. The message goes to [syslog], the
-   main destination, before [stderr]. *)
+   0, as with [Logs_syslog] alone. Its control characters other than
+   newlines and tabs are escaped, as in the other modes. The line written to
+   [stderr] is the line of [reporter]. The tags are printed before the
+   message is sent, so that a message logged by a tag printer comes first.
+   The message goes to [syslog], the main destination, before [stderr]. *)
 let syslog_reporter syslog =
   let report src level ~over k msgf =
     msgf @@ fun ?header ?(tags = Logs.Tag.empty) fmt ->
@@ -231,12 +332,14 @@ let syslog_reporter syslog =
         let facility = Logs.Tag.find Logs_syslog.facility tags in
         let tags = Logs.Tag.rem Logs_syslog.facility tags in
         let content =
-          String.concat " "
-            (( if Logs.Tag.is_empty tags
-               then []
-               else [Format.asprintf "%a" Logs.Tag.pp_set tags]
-             )
-            @ Option.to_list header @ [msg]
+          escape_text
+            (String.concat " "
+               (( if Logs.Tag.is_empty tags
+                  then []
+                  else [Format.asprintf "%a" Logs.Tag.pp_set tags]
+                )
+               @ Option.to_list header @ [msg]
+               )
             )
         in
         let facility_tag =
@@ -249,8 +352,7 @@ let syslog_reporter syslog =
                 m ~tags:facility_tag "%s" content
             )
         );
-        let prefix = Format.asprintf "%a" pp_prefix (src, level, header) in
-        Sink.write stderr_sink (indented_line prefix msg);
+        Sink.write stderr_sink (log_line (src, level, header) msg);
         over ();
         k ()
       )

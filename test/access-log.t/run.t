@@ -51,3 +51,18 @@ that of the file.
   > done
   $ grep 'HEAD /index.html' server.log | sed 's/\[[^]]*\]/[TIME]/'
   127.0.0.1 - - [TIME] "HEAD /index.html HTTP/1.1" 200 0 "-" "-"
+
+The fields that the client gives are escaped, so that they cannot break the
+line or act on a terminal: a double quote, a C1 control (CSI), a byte that is
+not UTF-8 and a bidirectional override are written \xhh or \", and valid UTF-8
+is kept.
+
+  $ curl -s -o /dev/null \
+  >   --user-agent "$(printf 'a"b\302\233c\377d\342\200\256e\303\251')" \
+  >   http://127.0.0.1:$PORT1/ua.html
+  $ for _ in $(seq 1 20); do
+  >   grep -q 'GET /ua.html' server.log && break
+  >   sleep 0.5
+  > done
+  $ grep 'GET /ua.html' server.log | sed 's/\[[^]]*\]/[TIME]/'
+  127.0.0.1 - - [TIME] "GET /ua.html HTTP/1.1" 404 16 "-" "a\"b\xc2\x9bc\xffd\xe2\x80\xaeeé"

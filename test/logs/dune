@@ -33,12 +33,14 @@
 (tests
  (names
   test_reporter_over
+  test_reporter_lines
   test_reporter_printer_logs
   test_reporter_printer_lock
   test_reporter_app_mutex
   test_reporter_write_error)
  (modules
   test_reporter_over
+  test_reporter_lines
   test_reporter_printer_logs
   test_reporter_printer_lock
   test_reporter_app_mutex

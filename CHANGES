@@ -250,6 +250,18 @@ New features:
  * Authbasic: <plain> accepts its attributes login and password in any order.
 
 Bug fixes:
+ * Security: a log message can no longer write a line that looks like another
+   message. In the log files and on the terminal, in every mode, its lines
+   after the first one are indented, newlines printed by %s included: a user
+   file of Userconf could forge errors of the server with a newline in a value
+   quoted by an error. Messages are laid out from column 0, so their lines may
+   be longer than before.
+ * Security: the log messages no longer send to a terminal or a log viewer
+   characters that it would act on: control characters other than newlines and
+   tabs, C1 controls, bidirectional formatting characters, Unicode line
+   separators and bytes that are not UTF-8 are written \xhh, in every mode,
+   and in the fields of the access log, where only the control characters of
+   ASCII were escaped.
  * In syslog mode, reopening the logs (the reopen_logs order of a log
    rotation) no longer opens a new socket to syslog each time, which leaked
    one file descriptor per rotation.
