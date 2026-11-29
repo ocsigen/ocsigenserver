@@ -166,6 +166,13 @@ let gen dir = function
                   )
               in
               let h =
+                (* With "Expect: 100-continue", the target would say when to
+                   send the body, in an interim response that the server
+                   cannot forward. The body is sent at once instead. *)
+                Cohttp.Header.remove h
+                  Ocsigen_http.Header.Name.(to_string expect)
+              in
+              let h =
                 Cohttp.Header.replace h
                   Ocsigen_http.Header.Name.(to_string x_forwarded_proto)
                   (if Ocsigen.Request.ssl request_info then "https" else "http")

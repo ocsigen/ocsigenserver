@@ -9,7 +9,9 @@
    nothing after the head of the request, until the next connection: it then
    reads the rest, and says on its standard output when the connection is
    closed from the other side. For /upload, it reads the body of the request,
-   and answers with its length. *)
+   and answers with its length. For /interim, it reads the body of the
+   request, and sends interim responses (1xx) before the final one, whose
+   body gives the Expect header of the request. *)
 
 let responses =
   [ ( "/http-1.0"
@@ -53,6 +55,27 @@ let upload ic oc headers =
   let body = Printf.sprintf "received %d bytes\n" (read_body ic headers) in
   Printf.fprintf oc
     "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s"
+    (String.length body) body;
+  close_out oc
+
+let interim ic oc headers =
+  ignore (read_body ic headers);
+  let body =
+    "expect: "
+    ^ Option.value ~default:"-" (List.assoc_opt "expect" headers)
+    ^ "\n"
+  in
+  Printf.fprintf oc
+    "HTTP/1.1 100 Continue\r\n\
+     \r\n\
+     HTTP/1.1 103 Early Hints\r\n\
+     Link: </style.css>; rel=preload\r\n\
+     \r\n\
+     HTTP/1.1 200 OK\r\n\
+     Connection: close\r\n\
+     Content-Length: %d\r\n\
+     \r\n\
+     %s"
     (String.length body) body;
   close_out oc
 
@@ -107,6 +130,7 @@ let answer fd =
   | "/silent" -> silent ic
   | "/upload" -> upload ic oc headers
   | "/stalled" -> stalled := fd :: !stalled
+  | "/interim" -> interim ic oc headers
   | "/reset" ->
       Unix.setsockopt_optint fd Unix.SO_LINGER (Some 0);
       Unix.close fd

@@ -361,6 +361,13 @@ Bug fixes:
      of Revproxy.create_redirection), 60 seconds by default, bounds each
      write of the request, and then the wait for the head of the response.
      The client then gets a 504 Gateway Timeout.
+   - the Expect header of the request is no longer forwarded, and the
+     interim responses of the target (1xx, such as 100 Continue or 103 Early
+     Hints) are skipped. The client got the 100 Continue of the target as the
+     final response, and lost the real one, when it sent
+     "Expect: 100-continue", as curl does for a large body. The interim
+     responses are skipped for the requests of applications too, sent with
+     Cohttp_lwt_unix.Client without a ctx.
  * An existing file at the command pipe path is now used only if it is a named
    pipe that belongs to the user running the server. Anything else is refused,
    with an error in the logs, and the server runs without a command pipe; until

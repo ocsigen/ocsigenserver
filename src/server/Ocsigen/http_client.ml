@@ -54,11 +54,19 @@ let send ?timeout oc ~headers ~body ~absolute_form meth uri =
   within timeout (fun () -> Lwt.choose [head_written; written]) >>= fun () ->
   written >>= fun () -> within timeout (fun () -> Lwt_io.flush oc)
 
-(* [receive ic] is the head of the response read on [ic], failed with the
-   exceptions of cohttp's own client. *)
-let receive ic =
+(* [receive ic] is the head of the final response read on [ic], after the
+   interim ones (1xx), such as 100 Continue or 103 Early Hints, which are
+   skipped. 101 Switching Protocols is final. It fails with the exceptions of
+   cohttp's own client. *)
+let rec receive ic =
   Response.read ic >>= function
-  | `Ok response -> Lwt.return response
+  | `Ok response -> (
+    match Response.status response with
+    | `Switching_protocols -> Lwt.return response
+    | status when Cohttp.Code.(is_informational (code_of_status status)) ->
+        receive ic
+    | _ -> Lwt.return response
+  )
   | `Eof -> Lwt.fail Cohttp_lwt_unix.Connection.Retry
   | `Invalid reason ->
       Lwt.fail (Failure ("Cohttp_lwt failed to read response: " ^ reason))

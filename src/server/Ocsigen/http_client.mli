@@ -17,12 +17,14 @@ val call :
     response has arrived, when its body is read, or fails to be, or when
     [interrupted] resolves. The result also holds a function that closes the
     connection at once, and ends the body of the response with what was
-    already received, for a body that will not be read to its end.
+    already received, for a body that will not be read to its end. The interim
+    responses (1xx), such as [100 Continue], are skipped, but
+    [101 Switching Protocols], which is final.
 
     With [timeout], the call fails with [Lwt_unix.Timeout], and closes the
     connection, when the server does not take a write of the request within
     [timeout] seconds (its head, each part of its body, or its end), or when
-    the head of the response has not arrived [timeout] seconds after the
+    the head of the final response has not arrived [timeout] seconds after the
     request is sent. A slow body is not cut, as long as each part is taken in
     time; a [`String] body is a single part. Connecting and reading the body of
     the response are not bounded. [timeout] must be positive.
