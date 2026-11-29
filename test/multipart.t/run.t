@@ -5,6 +5,8 @@ not a header, a boundary without line end, no boundary at all, no closing
 boundary) is a bad request, and the reason is logged.
 A body with many parts is decoded in an amount of work (measured by the
 memory allocated) linear in their number, and the parts keep their order.
+A part allocates little, as the search for the boundary is compiled once
+for all the parts.
 
   $ ../multipart/test.exe 2>&1
   add succeeds, stop succeeds -> ok, stop called 1 time(s)
@@ -15,6 +17,7 @@ memory allocated) linear in their number, and the parts keep their order.
   5000 parts: 4995 parameters and 5 files, as expected
   20000 parts: 19980 parameters and 20 files, as expected
   4 times as many parts allocate less than 6 times as much
+  A part allocates less than 20 KB
   test.exe: [INFO] Multipart body rejected: a part has a malformed header
   "--B\r\nfoo\r\n\r\nx\r\n--B--\r\n" -> Bad request
   test.exe: [INFO] Multipart body rejected: a part has a malformed header

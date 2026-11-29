@@ -96,7 +96,11 @@ val skip : string step -> int64 -> string step Lwt.t
     if the stream is too small, where [size] is the size of the stream. *)
 
 val substream : string -> string step -> string step Lwt.t
-(** Cut the stream at the position given by a string delimiter *)
+(** [substream delim s] is [s] cut at the first occurrence of [delim]: the
+    data before it, followed by a stream starting with [delim]. It fails with
+    [Stream_too_small] if [s] has no [delim], and with [Stream_error] if
+    [delim] is empty. [substream delim] can be applied to several streams: the
+    search for [delim] is compiled once. *)
 
 val of_file : string -> string t
 (** returns a stream reading from a file.

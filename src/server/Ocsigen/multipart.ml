@@ -145,35 +145,39 @@ let check_beginning_is_boundary ~boundary s =
       let islast = isdelim && long >= ldel + 2 && String.sub ss ldel 2 = "--" in
       Lwt.return (str2, isdelim, islast)
 
-let rec parse_parts ~boundary ~decode_part s uses_crlf =
+let parse_parts ~boundary ~decode_part s uses_crlf =
   (* PRE: [s] is at the beginning of the next part.  [uses_crlf] must
      be true if CRLF is used as EOL sequence, and false if only LF is
      used as EOL sequence.  *)
   let delimiter = (if uses_crlf then "\r" else "") ^ "\n--" ^ boundary in
-  Ocsigen_base.Ocsigen_stream.substream delimiter s >>= fun a ->
-  decode_part a >>= fun (y, s) ->
-  (* Now the position of [s] is at the beginning of the delimiter.
-     Check if there is a "--" after the delimiter (==> last part) *)
   let l_delimiter = String.length delimiter in
-  Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
-  Ocsigen_base.Ocsigen_stream.stream_want s (l_delimiter + 2) >>= fun s ->
-  let last_part =
-    match s with
-    | Ocsigen_base.Ocsigen_stream.Finished _ -> false
-    | Ocsigen_base.Ocsigen_stream.Cont (ss, _f) ->
-        let long = String.length ss in
-        long >= l_delimiter + 2
-        && ss.[l_delimiter] = '-'
-        && ss.[l_delimiter + 1] = '-'
+  (* The search for the delimiter is compiled once for all the parts. *)
+  let substream = Ocsigen_base.Ocsigen_stream.substream delimiter in
+  let rec parse_parts s =
+    substream s >>= fun a ->
+    decode_part a >>= fun (y, s) ->
+    (* Now the position of [s] is at the beginning of the delimiter.
+       Check if there is a "--" after the delimiter (==> last part) *)
+    Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
+    Ocsigen_base.Ocsigen_stream.stream_want s (l_delimiter + 2) >>= fun s ->
+    let last_part =
+      match s with
+      | Ocsigen_base.Ocsigen_stream.Finished _ -> false
+      | Ocsigen_base.Ocsigen_stream.Cont (ss, _f) ->
+          let long = String.length ss in
+          long >= l_delimiter + 2
+          && ss.[l_delimiter] = '-'
+          && ss.[l_delimiter + 1] = '-'
+    in
+    if last_part
+    then Lwt.return [y]
+    else
+      search_end_of_line s 2 >>= fun (s, k) ->
+      (* [k]: Beginning of next part *)
+      Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k) >>= fun s ->
+      parse_parts s >>= fun l -> Lwt.return (y :: l)
   in
-  if last_part
-  then Lwt.return [y]
-  else
-    search_end_of_line s 2 >>= fun (s, k) ->
-    (* [k]: Beginning of next part *)
-    Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k) >>= fun s ->
-    parse_parts ~boundary ~decode_part s uses_crlf >>= fun l ->
-    Lwt.return (y :: l)
+  parse_parts s
 
 let read_multipart_body ~boundary ~decode_part s =
   (* Check whether s directly begins with a boundary *)

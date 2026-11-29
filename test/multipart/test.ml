@@ -4,7 +4,8 @@
    failure of the [n]th call to [stop]. A failure of [stop] after another
    error is logged. A malformed body is a bad request, and the reason is
    logged. [post_params]: a body with many parts is decoded in linear time,
-   keeping their order. *)
+   keeping their order, and the search for the boundary is compiled once for
+   all the parts. *)
 
 module S = Ocsigen_base.Ocsigen_stream
 
@@ -161,6 +162,14 @@ let show_many_parts () =
         ( if a_large < 6. *. a_small
           then "less than 6 times as much"
           else Printf.sprintf "%.1f times as much" (a_large /. a_small)
+        );
+      (* The search for the delimiter used to be compiled again for each
+         part, which made a part allocate about 40 KB. *)
+      let per_part = a_large /. float (4 * small) in
+      Printf.printf "A part allocates %s\n"
+        ( if per_part < 20_000.
+          then "less than 20 KB"
+          else Printf.sprintf "%.0f bytes" per_part
         )
     )
 
