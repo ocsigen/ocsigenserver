@@ -126,3 +126,23 @@ are allowed.
   $ printf 'GET /hello.txt HTTP/1.1\r\nHost: x\r\nX-A: a\tb\351\r\n\r\n' | send
   HTTP/1.1 200 OK
   [idle]
+
+A control character in the request target is rejected too (RFC 9112 section
+3.2), and the connection closed. Non-ASCII bytes, and characters that should
+be percent-encoded such as "|", are allowed, as many clients send them.
+
+  $ printf 'GET /hello.txt?a\000b HTTP/1.1\r\nHost: x\r\n\r\n' | send
+  HTTP/1.1 400 Bad Request
+  [closed]
+  $ printf 'GET /hello.txt?a\177b HTTP/1.1\r\nHost: x\r\n\r\n' | send
+  HTTP/1.1 400 Bad Request
+  [closed]
+  $ printf 'GET /hello.txt?a\rb HTTP/1.1\r\nHost: x\r\n\r\n' | send
+  HTTP/1.1 400 Bad Request
+  [closed]
+  $ printf 'GET /hello.txt?a\tb HTTP/1.1\r\nHost: x\r\n\r\n' | send
+  HTTP/1.1 400 Bad Request
+  [closed]
+  $ printf 'GET /hello.txt?a|b\351 HTTP/1.1\r\nHost: x\r\n\r\n' | send
+  HTTP/1.1 200 OK
+  [idle]

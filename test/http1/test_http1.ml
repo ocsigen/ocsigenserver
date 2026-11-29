@@ -92,6 +92,22 @@ let () =
   show_field_values ["X-A", "a\x1bb"];
   show_field_values ["X-A", "a\x7fb"]
 
+let show_target target =
+  Printf.printf "%S: %b\n" target (Ocsigen_http.Http1.valid_target target)
+
+let () =
+  print_endline "== valid_target";
+  show_target "/a/b?c=d";
+  show_target "*";
+  show_target "http://example.org/a";
+  show_target "/a|b\xc3\xa9";
+  show_target "/a\000b";
+  show_target "/a\tb";
+  show_target "/a\rb";
+  show_target "/a\x1bb";
+  show_target "/a\x7fb";
+  show_target "/a b"
+
 let show_method meth =
   Printf.printf "%S: %s\n"
     (Http.Method.to_string meth)

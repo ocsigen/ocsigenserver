@@ -95,16 +95,23 @@ let check_host version headers ~target =
         | None -> Error "invalid request target"
     )
 
+(* The control characters of US-ASCII: below the space, and DEL. *)
+let is_control = function '\000' .. '\031' | '\127' -> true | _ -> false
+
 (* Field values are made of visible characters, spaces, horizontal tabs and
    non-ASCII bytes (RFC 9110, section 5.5): no other control character. *)
-let is_field_value_char = function
-  | '\t' -> true
-  | '\000' .. '\031' | '\127' -> false
-  | _ -> true
+let is_field_value_char c = c = '\t' || not (is_control c)
 
 let valid_field_values headers =
   Http.Header.to_list headers
   |> List.for_all (fun (_, value) -> String.for_all is_field_value_char value)
+
+(* A request target is made of visible characters (RFC 9112, section 3.2).
+   Only control characters and spaces are refused: non-ASCII bytes, and the
+   characters that RFC 3986 asks to percent-encode, such as "|", are sent by
+   many clients. *)
+let valid_target target =
+  String.for_all (fun c -> not (c = ' ' || is_control c)) target
 
 (* tchar (RFC 9110, section 5.6.2). *)
 let is_tchar = function

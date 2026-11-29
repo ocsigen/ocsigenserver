@@ -29,6 +29,12 @@ val valid_field_values : Http.Header.t -> bool
     control character other than a horizontal tab (RFC 9110, section 5.5).
     NUL, CR and LF in particular must be rejected. *)
 
+val valid_target : string -> bool
+(** [valid_target target] is [true] iff the request target [target] has no
+    control character and no space (RFC 9112, section 3.2). Non-ASCII bytes
+    and the characters that should be percent-encoded, such as [|], are
+    accepted, since many clients send them. *)
+
 val request_method : Http.Method.t -> Http.Method.t option
 (** [request_method meth] is the method of a request that cohttp read with
     the method [meth], or [None] if it is not a valid token. Cohttp does not
