@@ -37,6 +37,16 @@ let gen configfun = function
            (request, Ocsigen_cookie_map.empty, err)
         )
 
+(* The <regexp> of <charset> and <contenttype> is matched against the start of
+   the path of the file, not the whole path. *)
+let file_regexp tag regexp =
+  Ocsigen.Extensions.config_regexp ~whole:false
+    ~where:(Printf.sprintf "<regexp> of <%s>" tag)
+    regexp
+
+let apply_all updates assoc =
+  List.fold_left (fun assoc update -> update assoc) assoc updates
+
 let gather_do_not_serve_files tag =
   let rec aux (regexps, files, extensions) = function
     | [] ->
@@ -101,34 +111,25 @@ let fun_site usermode _ _ _ _ _ = function
   | Xml.Element (("followsymlinks" as s), _, _) ->
       Ocsigen.Extensions.badconfig "Bad syntax for tag %s" s
   | Xml.Element ("charset", attrs, exts) ->
-      let rec aux charset_assoc = function
-        | [] -> charset_assoc
+      let update = function
         | Xml.Element ("extension", [("ext", extension); ("value", charset)], [])
-          :: q ->
-            aux
-              (Ocsigen_http.Charset_mime.update_charset_ext charset_assoc
-                 extension charset
-              )
-              q
-        | Xml.Element ("file", [("file", file); ("value", charset)], []) :: q ->
-            aux
-              (Ocsigen_http.Charset_mime.update_charset_file charset_assoc file
-                 charset
-              )
-              q
+          ->
+            fun charset_assoc ->
+              Ocsigen_http.Charset_mime.update_charset_ext charset_assoc
+                extension charset
+        | Xml.Element ("file", [("file", file); ("value", charset)], []) ->
+            fun charset_assoc ->
+              Ocsigen_http.Charset_mime.update_charset_file charset_assoc file
+                charset
         | Xml.Element ("regexp", [("regexp", regexp); ("value", charset)], [])
-          :: q -> (
-          try
-            let r = Ocsigen_base.Lib.Netstring_pcre.regexp regexp in
-            aux
-              (Ocsigen_http.Charset_mime.update_charset_regexp charset_assoc r
-                 charset
-              )
-              q
-          with _ -> bad_config "invalid regexp '%s' in <extension regexp ...>"
-        )
-        | _ :: _ -> bad_config "invalid subtag in option charset"
+          ->
+            let r = file_regexp "charset" regexp in
+            fun charset_assoc ->
+              Ocsigen_http.Charset_mime.update_charset_regexp charset_assoc r
+                charset
+        | _ -> bad_config "invalid subtag in option charset"
       in
+      let updates = List.map update exts in
       gen (fun config ->
           let config =
             match attrs with
@@ -146,34 +147,26 @@ let fun_site usermode _ _ _ _ _ = function
           in
           { config with
             Ocsigen.Extensions.charset_assoc =
-              aux config.Ocsigen.Extensions.charset_assoc exts
+              apply_all updates config.Ocsigen.Extensions.charset_assoc
           }
       )
   | Xml.Element ("contenttype", attrs, exts) ->
-      let rec aux mime_assoc = function
-        | [] -> mime_assoc
+      let update = function
         | Xml.Element ("extension", [("ext", extension); ("value", mime)], [])
-          :: q ->
-            aux
-              (Ocsigen_http.Charset_mime.update_mime_ext mime_assoc extension
-                 mime
-              )
-              q
-        | Xml.Element ("file", [("file", file); ("value", mime)], []) :: q ->
-            aux
-              (Ocsigen_http.Charset_mime.update_mime_file mime_assoc file mime)
-              q
-        | Xml.Element ("regexp", [("regexp", regexp); ("value", mime)], []) :: q
-          -> (
-          try
-            let r = Ocsigen_base.Lib.Netstring_pcre.regexp regexp in
-            aux
-              (Ocsigen_http.Charset_mime.update_mime_regexp mime_assoc r mime)
-              q
-          with _ -> bad_config "invalid regexp '%s' in <extension regexp ...>"
-        )
-        | _ :: _ -> bad_config "invalid subtag in option mime"
+          ->
+            fun mime_assoc ->
+              Ocsigen_http.Charset_mime.update_mime_ext mime_assoc extension
+                mime
+        | Xml.Element ("file", [("file", file); ("value", mime)], []) ->
+            fun mime_assoc ->
+              Ocsigen_http.Charset_mime.update_mime_file mime_assoc file mime
+        | Xml.Element ("regexp", [("regexp", regexp); ("value", mime)], []) ->
+            let r = file_regexp "contenttype" regexp in
+            fun mime_assoc ->
+              Ocsigen_http.Charset_mime.update_mime_regexp mime_assoc r mime
+        | _ -> bad_config "invalid subtag in option mime"
       in
+      let updates = List.map update exts in
       gen (fun config ->
           let config =
             match attrs with
@@ -191,7 +184,7 @@ let fun_site usermode _ _ _ _ _ = function
           in
           { config with
             Ocsigen.Extensions.mime_assoc =
-              aux config.Ocsigen.Extensions.mime_assoc exts
+              apply_all updates config.Ocsigen.Extensions.mime_assoc
           }
       )
   | Xml.Element ("defaultindex", [], l) ->
@@ -318,69 +311,76 @@ let defaultindex v _ _ _ =
   gen @@ fun config ->
   {config with Ocsigen.Extensions.default_directory_index = v}
 
-let contenttype
-    ?default ?(files = []) ?(extensions = []) ?(regexps = []) () _ _ _ =
-  gen @@ fun config ->
-  let mime_assoc = config.Ocsigen.Extensions.mime_assoc in
-  let mime_assoc =
-    match default with
-    | None -> mime_assoc
-    | Some s -> Ocsigen_http.Charset_mime.set_default_mime mime_assoc s
+let contenttype ?default ?(files = []) ?(extensions = []) ?(regexps = []) () =
+  let regexps =
+    List.map
+      (fun (regexp, mime) -> file_regexp "contenttype" regexp, mime)
+      regexps
   in
-  let mime_assoc =
-    List.fold_left
-      (fun ma (file, mime) ->
-        Ocsigen_http.Charset_mime.update_mime_file ma file mime
-      )
-      mime_assoc files
-  in
-  let mime_assoc =
-    List.fold_left
-      (fun ma (ext, mime) ->
-        Ocsigen_http.Charset_mime.update_mime_ext ma ext mime
-      )
-      mime_assoc extensions
-  in
-  let mime_assoc =
-    List.fold_left
-      (fun ma (regexp, mime) ->
-        Ocsigen_http.Charset_mime.update_mime_regexp ma
-          (Ocsigen_base.Lib.Netstring_pcre.regexp regexp)
-          mime
-      )
-      mime_assoc regexps
-  in
-  {config with Ocsigen.Extensions.mime_assoc}
+  fun _ _ _ ->
+    gen @@ fun config ->
+    let mime_assoc = config.Ocsigen.Extensions.mime_assoc in
+    let mime_assoc =
+      match default with
+      | None -> mime_assoc
+      | Some s -> Ocsigen_http.Charset_mime.set_default_mime mime_assoc s
+    in
+    let mime_assoc =
+      List.fold_left
+        (fun ma (file, mime) ->
+          Ocsigen_http.Charset_mime.update_mime_file ma file mime
+        )
+        mime_assoc files
+    in
+    let mime_assoc =
+      List.fold_left
+        (fun ma (ext, mime) ->
+          Ocsigen_http.Charset_mime.update_mime_ext ma ext mime
+        )
+        mime_assoc extensions
+    in
+    let mime_assoc =
+      List.fold_left
+        (fun ma (regexp, mime) ->
+          Ocsigen_http.Charset_mime.update_mime_regexp ma regexp mime
+        )
+        mime_assoc regexps
+    in
+    {config with Ocsigen.Extensions.mime_assoc}
 
-let charset ?default ?(files = []) ?(extensions = []) ?(regexps = []) () _ _ _ =
-  gen @@ fun config ->
-  let charset_assoc = config.Ocsigen.Extensions.charset_assoc in
-  let charset_assoc =
-    match default with
-    | None -> charset_assoc
-    | Some s -> Ocsigen_http.Charset_mime.set_default_charset charset_assoc s
+let charset ?default ?(files = []) ?(extensions = []) ?(regexps = []) () =
+  let regexps =
+    List.map
+      (fun (regexp, charset) -> file_regexp "charset" regexp, charset)
+      regexps
   in
-  let charset_assoc =
-    List.fold_left
-      (fun ma (file, charset) ->
-        Ocsigen_http.Charset_mime.update_charset_file ma file charset
-      )
-      charset_assoc files
-  in
-  let charset_assoc =
-    List.fold_left
-      (fun ma (ext, charset) ->
-        Ocsigen_http.Charset_mime.update_charset_ext ma ext charset
-      )
-      charset_assoc extensions
-  in
-  let charset_assoc =
-    List.fold_left
-      (fun ma (regexp, charset) ->
-        Ocsigen_http.Charset_mime.update_charset_regexp ma
-          (Ocsigen_base.Lib.Netstring_pcre.regexp regexp)
-          charset
-      )
-      charset_assoc regexps
-  in
-  {config with Ocsigen.Extensions.charset_assoc}
+  fun _ _ _ ->
+    gen @@ fun config ->
+    let charset_assoc = config.Ocsigen.Extensions.charset_assoc in
+    let charset_assoc =
+      match default with
+      | None -> charset_assoc
+      | Some s -> Ocsigen_http.Charset_mime.set_default_charset charset_assoc s
+    in
+    let charset_assoc =
+      List.fold_left
+        (fun ma (file, charset) ->
+          Ocsigen_http.Charset_mime.update_charset_file ma file charset
+        )
+        charset_assoc files
+    in
+    let charset_assoc =
+      List.fold_left
+        (fun ma (ext, charset) ->
+          Ocsigen_http.Charset_mime.update_charset_ext ma ext charset
+        )
+        charset_assoc extensions
+    in
+    let charset_assoc =
+      List.fold_left
+        (fun ma (regexp, charset) ->
+          Ocsigen_http.Charset_mime.update_charset_regexp ma regexp charset
+        )
+        charset_assoc regexps
+    in
+    {config with Ocsigen.Extensions.charset_assoc}

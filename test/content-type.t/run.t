@@ -47,6 +47,20 @@ With a configuration file:
   >       <extension ext="feed" value="Application/Atom+XML; type=feed"/>
   >     </contenttype>
   >     <site path="legacy" charset=""><static dir="www"/></site>
+  >     <site path="regexps">
+  >       <charset>
+  >         <regexp regexp="www/h" value="before-ext"/>
+  >         <extension ext="yyy" value="ext"/>
+  >         <extension ext="txt" value="ext"/>
+  >         <regexp regexp="www/a\.t" value="after-ext"/>
+  >         <regexp regexp="b\.html" value="not-at-the-start"/>
+  >       </charset>
+  >       <contenttype>
+  >         <regexp regexp="www/b" value="text/x-regexp"/>
+  >         <regexp regexp="(www/a\.t)\$" value="text/x-not-whole"/>
+  >       </contenttype>
+  >       <static dir="www"/>
+  >     </site>
   >     <static dir="www"/>
   >   </host>
   > </server></ocsigen>
@@ -71,6 +85,14 @@ An empty charset, in a rule or on a <site> (or <host>), sends no charset:
   $ ctypes "" http://127.0.0.1:$PORT1 i.csv legacy/b.html
   i.csv: content-type: text/csv
   legacy/b.html: content-type: text/html
+
+The last rule that matches wins, whatever its kind. A <regexp> is matched
+against the start of the path of the file, here www/a.txt:
+
+  $ ctypes "" http://127.0.0.1:$PORT1/regexps a.txt b.html h.yyy
+  a.txt: content-type: text/plain; charset=after-ext
+  b.html: content-type: text/x-regexp; charset=utf-8
+  h.yyy: content-type: text/x-rule; charset=ext
 
 A type that has a charset already gets no other one, even after a tab
 (shown as ~):

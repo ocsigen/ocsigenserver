@@ -693,6 +693,10 @@ Bug fixes:
    Outputfilter, Redirectmod, Revproxy, Rewritemod, Staticmod and Userconf.
    Their run and create_redirection functions raise Error_in_config_file with
    the same message.
+ * Extendconfiguration: an invalid regular expression or element in <charset>
+   or <contenttype> is reported when the configuration file is read. The
+   server started, and then answered 500 to every request. The regular
+   expressions are also no longer compiled again for each request.
 
 ==== 8.0.0 (2026-09-24) ===
 

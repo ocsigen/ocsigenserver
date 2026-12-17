@@ -108,3 +108,11 @@ that hold it:
   >   '<outputfilter header="location" regexp="a(b" dest="x"/>'
   exit 50
   Fatal - Error in configuration file: Bad regular expression "a(b" in <outputfilter regexp>
+  $ bad_regexp extendconfiguration \
+  >   '<charset><regexp regexp="a(b" value="utf-8"/></charset>'
+  exit 50
+  Fatal - Error in configuration file: Bad regular expression "a(b" in <regexp> of <charset>
+  $ bad_regexp extendconfiguration \
+  >   '<contenttype><regexp regexp="a(b" value="text/plain"/></contenttype>'
+  exit 50
+  Fatal - Error in configuration file: Bad regular expression "a(b" in <regexp> of <contenttype>

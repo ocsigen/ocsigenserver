@@ -85,7 +85,8 @@ v}
 
 This sets the default charset for text files to [utf8], while files whose extension
 are [txt], or that are named [bla.text], or whose name contains [text] are sent as
-[iso8859-15].
+[iso8859-15]. The [regexp] is matched against the start of the path of the file,
+not the whole path: write [(...)$] to match the whole path.
 
 Multiple extension tags can be specified. Both the default attribute and extension tags are optional. Extension tags are cumulative between the various sites.
 
