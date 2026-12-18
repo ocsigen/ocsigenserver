@@ -145,41 +145,44 @@ let check_beginning_is_boundary ~boundary s =
       let islast = isdelim && long >= ldel + 2 && String.sub ss ldel 2 = "--" in
       Lwt.return (str2, isdelim, islast)
 
-let rec parse_parts ~boundary ~decode_part s uses_crlf =
+let parse_parts ~boundary ~decode_part s uses_crlf =
   (* PRE: [s] is at the beginning of the next part.  [uses_crlf] must
      be true if CRLF is used as EOL sequence, and false if only LF is
      used as EOL sequence.  *)
   let delimiter = (if uses_crlf then "\r" else "") ^ "\n--" ^ boundary in
-  Ocsigen_base.Ocsigen_stream.substream delimiter s >>= fun a ->
-  decode_part a >>= fun (y, s) ->
-  (* Now the position of [s] is at the beginning of the delimiter.
-     Check if there is a "--" after the delimiter (==> last part) *)
   let l_delimiter = String.length delimiter in
-  Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
-  Ocsigen_base.Ocsigen_stream.stream_want s (l_delimiter + 2) >>= fun s ->
-  let last_part =
-    match s with
-    | Ocsigen_base.Ocsigen_stream.Finished _ -> false
-    | Ocsigen_base.Ocsigen_stream.Cont (ss, _f) ->
-        let long = String.length ss in
-        long >= l_delimiter + 2
-        && ss.[l_delimiter] = '-'
-        && ss.[l_delimiter + 1] = '-'
+  (* The search for the delimiter is compiled once for all the parts. *)
+  let substream = Ocsigen_base.Ocsigen_stream.substream delimiter in
+  let rec parse_parts s =
+    substream s >>= fun a ->
+    decode_part a >>= fun s ->
+    (* Now the position of [s] is at the beginning of the delimiter.
+       Check if there is a "--" after the delimiter (==> last part) *)
+    Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
+    Ocsigen_base.Ocsigen_stream.stream_want s (l_delimiter + 2) >>= fun s ->
+    let last_part =
+      match s with
+      | Ocsigen_base.Ocsigen_stream.Finished _ -> false
+      | Ocsigen_base.Ocsigen_stream.Cont (ss, _f) ->
+          let long = String.length ss in
+          long >= l_delimiter + 2
+          && ss.[l_delimiter] = '-'
+          && ss.[l_delimiter + 1] = '-'
+    in
+    if last_part
+    then Lwt.return ()
+    else
+      search_end_of_line s 2 >>= fun (s, k) ->
+      (* [k]: Beginning of next part *)
+      Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k) >>= parse_parts
   in
-  if last_part
-  then Lwt.return [y]
-  else
-    search_end_of_line s 2 >>= fun (s, k) ->
-    (* [k]: Beginning of next part *)
-    Ocsigen_base.Ocsigen_stream.skip s (Int64.of_int k) >>= fun s ->
-    parse_parts ~boundary ~decode_part s uses_crlf >>= fun l ->
-    Lwt.return (y :: l)
+  parse_parts s
 
 let read_multipart_body ~boundary ~decode_part s =
   (* Check whether s directly begins with a boundary *)
   check_beginning_is_boundary ~boundary s >>= fun (s, b, islast) ->
   if islast
-  then Lwt.return []
+  then Lwt.return ()
   else if b
   then
     (* Move to the beginning of the next line *)
@@ -234,7 +237,7 @@ let decode_part ~max_size ~create ~add ~stop stream =
      which could close a descriptor reused in the meantime. *)
   Lwt.try_bind
     (fun () -> while_stream Int64.zero s)
-    (fun (size, s) -> stop size p >>= fun r -> Lwt.return (r, s))
+    (fun (size, s) -> stop size p >|= fun _ -> s)
     (fun error ->
       Lwt.catch
         (fun () -> stop Int64.zero p >|= ignore)
@@ -260,7 +263,7 @@ let scan_multipart_body_from_stream ?max_size ~boundary ~create ~add ~stop s =
     (fun () ->
       (* read the multipart body: *)
       Ocsigen_base.Ocsigen_stream.next s >>= fun s ->
-      read_multipart_body ~boundary ~decode_part s >>= fun _ -> Lwt.return ()
+      read_multipart_body ~boundary ~decode_part s
     )
     (function
       | Ocsigen_base.Ocsigen_stream.Stream_too_small ->
@@ -476,7 +479,7 @@ let post_params_multipart_form_data
     )
   and stop filesize = function
     | p_name, `No_file to_buf ->
-        params := !params @ [p_name, Buffer.contents to_buf];
+        params := (p_name, Buffer.contents to_buf) :: !params;
         Lwt.return ()
     (* in the end ? *)
     | ( p_name
@@ -485,7 +488,7 @@ let post_params_multipart_form_data
         let file_info =
           {tmp_filename; filesize; raw_original_filename; file_content_type}
         in
-        files := !files @ [p_name, file_info];
+        files := (p_name, file_info) :: !files;
         Unix.close wh;
         Lwt.return ()
   in
@@ -495,7 +498,7 @@ let post_params_multipart_form_data
     only what it needs?  If we do not consume here, the following
     request will be read only when this one is finished ...  *)
   Ocsigen_base.Ocsigen_stream.consume body_gen >>= fun () ->
-  Lwt.return (!params, !files)
+  Lwt.return (List.rev !params, List.rev !files)
 
 let post_params ~content_type ~on_file body_gen =
   let (ct, cst), ctparams = content_type in

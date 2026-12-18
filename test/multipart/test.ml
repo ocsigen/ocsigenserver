@@ -1,9 +1,12 @@
-(* Unit tests for [Ocsigen.Multipart.scan_multipart_body_from_stream]: the
+(* Unit tests for [Ocsigen.Multipart]. [scan_multipart_body_from_stream]: the
    [stop] function of a part, which closes its file, is called once, even when
    it fails, and the first error is the one reported. [Stop_failed n] is the
    failure of the [n]th call to [stop]. A failure of [stop] after another
    error is logged. A malformed body is a bad request, and the reason is
-   logged. *)
+   logged. [post_params]: a body with many parts is decoded in linear time,
+   keeping their order, and the search for the boundary is compiled once for
+   all the parts; parts that are all received already are decoded on a small
+   stack. *)
 
 module S = Ocsigen_base.Ocsigen_stream
 
@@ -56,12 +59,156 @@ let show_malformed body =
   in
   Printf.printf "%S -> %s\n" body result
 
+(* [post_params] decodes a body with many parts, in their order, with
+   repeated names, and an amount of work linear in their number: it used to
+   append each part at the end of the list of the previous ones. The work is
+   measured by the memory allocated, which unlike the time does not depend on
+   the load of the machine. Every [file_every]th part is a file. *)
+
+let file_every = 1000
+let is_file i = i mod file_every = file_every - 1
+let param_name i = Printf.sprintf "p%d" (i mod 7)
+let file_name i = Printf.sprintf "file%d" i
+
+(* [many_parts_body ?files n] is a body of [n] parts, of which every
+   [file_every]th is a file if [files] (the default). *)
+let many_parts_body ?(files = true) n =
+  let b = Buffer.create (n * 64) in
+  for i = 0 to n - 1 do
+    if files && is_file i
+    then
+      Printf.bprintf b
+        "--B\r\n\
+         Content-Disposition: form-data; name=\"f\"; filename=\"%s\"\r\n\
+         \r\n\
+         %d\r\n"
+        (file_name i) i
+    else
+      Printf.bprintf b
+        "--B\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%d\r\n"
+        (param_name i) i
+  done;
+  Buffer.add_string b "--B--\r\n";
+  Buffer.contents b
+
+(* [chunks s] is [s] cut in pieces of 4096 bytes, as the server receives a
+   body. *)
+let chunks s =
+  let size = 4096 in
+  let len = String.length s in
+  List.init
+    ((len + size - 1) / size)
+    (fun i -> String.sub s (i * size) (min size (len - (i * size))))
+
+let upload_dir = "uploads"
+
+(* [decode ?files n] is the post data of [many_parts_body ?files n], and the
+   number of bytes allocated to decode it. *)
+let decode ?files n =
+  let body =
+    Cohttp_lwt.Body.of_stream
+      (Lwt_stream.of_list (chunks (many_parts_body ?files n)))
+  in
+  let uploaded = ref [] in
+  match
+    Ocsigen.Multipart.post_params
+      ~content_type:(("multipart", "form-data"), ["boundary", "B"])
+      ~on_file:(fun f -> uploaded := f :: !uploaded)
+      body
+  with
+  | None -> failwith "multipart/form-data not decoded"
+  | Some decode_body ->
+      let before = Gc.allocated_bytes () in
+      let post_data =
+        Fun.protect
+          ~finally:(fun () -> List.iter Sys.remove !uploaded)
+          (fun () -> Lwt_main.run (decode_body (Some upload_dir) None))
+      in
+      post_data, Gc.allocated_bytes () -. before
+
+let check_many_parts n =
+  let (params, files), allocated = decode n in
+  let parts = List.init n Fun.id in
+  let expected_params =
+    List.filter_map
+      (fun i -> if is_file i then None else Some (param_name i, string_of_int i))
+      parts
+  and expected_files =
+    List.filter_map
+      (fun i -> if is_file i then Some ("f", file_name i) else None)
+      parts
+  in
+  let files =
+    List.map
+      (fun (name, {Ocsigen.Multipart.raw_original_filename; _}) ->
+        name, raw_original_filename
+      )
+      files
+  in
+  Printf.printf "%d parts: %d parameters and %d files, %s\n" n
+    (List.length params) (List.length files)
+    ( if params = expected_params && files = expected_files
+      then "as expected"
+      else "NOT as expected"
+    );
+  allocated
+
+(* [show_small_stack ()] decodes a body of many parts that are all received
+   already, so that nothing waits, on a stack of 32,768 words. The stack used
+   to grow with the number of parts. The body has no files, as each one makes
+   the decoding wait, which empties the stack. With OCaml 4, [Gc.set] does not
+   limit the stack of native code, so this test only detects a much deeper
+   stack there. It runs before the other tests: a stack never shrinks, and its
+   limit is checked only when it grows. *)
+let show_small_stack () =
+  let n = 100_000 in
+  let control = Gc.get () in
+  let result =
+    Fun.protect
+      ~finally:(fun () -> Gc.set control)
+      (fun () ->
+        Gc.set {control with stack_limit = 32_768};
+        match decode ~files:false n with
+        | (params, files), _ ->
+            Printf.sprintf "%d parameters and %d files" (List.length params)
+              (List.length files)
+        | exception Stack_overflow -> "stack overflow"
+      )
+  in
+  Printf.printf "%d parts on a small stack: %s\n" n result
+
+let show_many_parts () =
+  Sys.mkdir upload_dir 0o700;
+  Fun.protect
+    ~finally:(fun () -> Sys.rmdir upload_dir)
+    (fun () ->
+      let small = 5_000 in
+      let a_small = check_many_parts small in
+      let a_large = check_many_parts (4 * small) in
+      (* Linear: about 4 times as much. Quadratic: about 11 times. *)
+      Printf.printf "4 times as many parts allocate %s\n"
+        ( if a_large < 6. *. a_small
+          then "less than 6 times as much"
+          else Printf.sprintf "%.1f times as much" (a_large /. a_small)
+        );
+      (* The search for the delimiter used to be compiled again for each
+         part, which made a part allocate about 40 KB. *)
+      let per_part = a_large /. float (4 * small) in
+      Printf.printf "A part allocates %s\n"
+        ( if per_part < 20_000.
+          then "less than 20 KB"
+          else Printf.sprintf "%.0f bytes" per_part
+        )
+    )
+
 let () =
   Logs.set_reporter (Logs.format_reporter ~dst:Format.std_formatter ());
+  show_small_stack ();
   show ~add_fails:false ~stop_fails:false;
   show ~add_fails:false ~stop_fails:true;
   show ~add_fails:true ~stop_fails:false;
   show ~add_fails:true ~stop_fails:true;
+  show_many_parts ();
   Logs.Src.set_level Ocsigen.Multipart.section (Some Logs.Info);
   show_malformed "--B\r\nfoo\r\n\r\nx\r\n--B--\r\n";
   show_malformed "--B\r\n Content-Disposition: form-data\r\n\r\nx\r\n--B--\r\n";
