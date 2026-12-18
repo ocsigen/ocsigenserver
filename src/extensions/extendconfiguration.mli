@@ -56,6 +56,9 @@ val contenttype :
   -> ?regexps:(string * string) list
   -> unit
   -> Ocsigen.Server.instruction
+(** The [regexps] are matched against the start of the path of the file, as in
+    [<contenttype>]. Raises [Ocsigen.Extensions.Error_in_config_file] if one of
+    them is not a valid regular expression. *)
 
 val charset :
      ?default:string
@@ -64,3 +67,6 @@ val charset :
   -> ?regexps:(string * string) list
   -> unit
   -> Ocsigen.Server.instruction
+(** The [regexps] are matched against the start of the path of the file, as in
+    [<charset>]. Raises [Ocsigen.Extensions.Error_in_config_file] if one of
+    them is not a valid regular expression. *)

@@ -30,4 +30,7 @@ val run :
     - [`Add (name, value, replace)] adds header [name]: if the response has
       one already, [Some true] replaces it, [Some false] adds another one,
       and [None] leaves it;
-    - [`Code status] sets the status of the response. *)
+    - [`Code status] sets the status of the response.
+
+    Raises [Ocsigen.Extensions.Error_in_config_file] if the [regexp] of
+    [`Rewrite] is not a valid regular expression. *)

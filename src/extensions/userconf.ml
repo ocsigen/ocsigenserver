@@ -166,7 +166,8 @@ let parse_config _ hostpattern _ path _ _ config_elem =
             ~attributes:
               [ Configuration.attribute ~name:"regexp" ~obligatory:true (fun s ->
                     let s =
-                      Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ s ^ "$")
+                      Ocsigen.Extensions.config_regexp
+                        ~where:"<userconf regexp>" s
                     in
                     regexp := Some s
                 )

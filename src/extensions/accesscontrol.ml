@@ -85,12 +85,7 @@ let ssl ri =
   r
 
 let header ~name ~regexp:re =
-  let regexp =
-    try Netstring_pcre.regexp ("^" ^ re ^ "$")
-    with Failure _ ->
-      Ocsigen.Extensions.badconfig
-        "Bad regular expression [%s] in <header> condition" re
-  in
+  let regexp = Ocsigen.Extensions.config_regexp ~where:"<header regexp>" re in
   fun ri ->
     let r =
       List.exists
@@ -131,12 +126,7 @@ let protocol v ri =
   r
 
 let path ~regexp:s =
-  let regexp =
-    try Netstring_pcre.regexp ("^" ^ s ^ "$")
-    with Failure _ ->
-      Ocsigen.Extensions.badconfig
-        "Bad regular expression [%s] in <path> condition" s
-  in
+  let regexp = Ocsigen.Extensions.config_regexp ~where:"<path regexp>" s in
   fun ri ->
     let sps = Ocsigen.Request.sub_path_string ri in
     let r = Netstring_pcre.string_match regexp sps 0 <> None in
@@ -182,24 +172,7 @@ let rec parse_condition = function
       protocol v
   | Element (("protocol" as s), _, _) ->
       Ocsigen.Extensions.badconfig "Bad syntax for tag %s" s
-  | Element ("path", [("regexp", s)], []) ->
-      let regexp =
-        try Netstring_pcre.regexp ("^" ^ s ^ "$")
-        with Failure _ ->
-          Ocsigen.Extensions.badconfig
-            "Bad regular expression [%s] in <path> condition" s
-      in
-      fun ri ->
-        let sps = Ocsigen.Request.sub_path_string ri in
-        let r = Netstring_pcre.string_match regexp sps 0 <> None in
-        if r
-        then
-          Logs.info ~src:section (fun fmt -> fmt "PATH: \"%s\" matches %S" sps s)
-        else
-          Logs.info ~src:section (fun fmt ->
-              fmt "PATH: \"%s\" does not match %S" sps s
-          );
-        r
+  | Element ("path", [("regexp", s)], []) -> path ~regexp:s
   | Element (("path" as s), _, _) ->
       Ocsigen.Extensions.badconfig "Bad syntax for tag %s" s
   | Element ("and", [], sub) ->
@@ -449,7 +422,7 @@ let parse_config parse_fun = function
     )
   | Element ("ifnotfound", [("code", s)], sub) -> (
       let ext = parse_fun sub in
-      let re = Netstring_pcre.regexp ("^" ^ s ^ "$") in
+      let re = Ocsigen.Extensions.config_regexp ~where:"<ifnotfound code>" s in
       function
       | Ocsigen.Extensions.Req_found (_, r) ->
           Lwt.return (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return r))
@@ -525,7 +498,11 @@ let iffound instrs vh ci p = function
       Lwt.return (Ocsigen.Extensions.Ext_next err)
 
 let ifnotfound ?code instrs vh ci p =
-  let re = Option.map (fun s -> Netstring_pcre.regexp ("^" ^ s ^ "$")) code in
+  let re =
+    Option.map
+      (Ocsigen.Extensions.config_regexp ~where:"<ifnotfound code>")
+      code
+  in
   function
   | Ocsigen.Extensions.Req_found (_, r) ->
       Lwt.return (Ocsigen.Extensions.Ext_found (fun () -> Lwt.return r))

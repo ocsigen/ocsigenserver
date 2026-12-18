@@ -22,4 +22,5 @@ val run :
   -> unit
   -> Ocsigen.Server.instruction
 (** [run ~regexp dest ()] makes it possible to use this extension without
-    configuration file.  *)
+    configuration file. Raises [Ocsigen.Extensions.Error_in_config_file] if
+    [regexp] is not a valid regular expression. *)

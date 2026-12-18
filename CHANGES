@@ -247,6 +247,9 @@ New features:
    comparisons of RFC 9110).
  * OCaml API: Ocsigen_http.Header.Date.parse reads the three formats of HTTP
    dates.
+ * OCaml API: Ocsigen.Extensions.config_regexp compiles a regular expression
+   of the configuration file, and reports an invalid one with the element
+   that holds it.
  * Authbasic: <plain> accepts its attributes login and password in any order.
 
 Bug fixes:
@@ -673,6 +676,27 @@ Bug fixes:
    error responses: the cookies of the secure sessions of Eliom were also sent
    in clear. Browsers refuse such cookies from a site served over HTTP
    (Chrome and Firefox make an exception for localhost, Safari does not).
+ * Security: the regular expressions of the configuration file now match the
+   whole string, as the manual says, also with a top-level alternation. The
+   extensions put ^ before them and $ after, so that a|b also matched every
+   string that starts with a: <header name="origin"
+   regexp="https://a\.org|https://b\.org"> of Accesscontrol accepted the
+   origin https://a.org.evil.net, and a rewriting kept the rest of the path.
+   This applies to Accesscontrol, Redirectmod, Revproxy, Rewritemod,
+   Staticmod and Userconf, and to their run and create_redirection functions.
+   A newline in the string, which the decoded path of <static regexp> can
+   contain, is no longer taken for its end either.
+ * An invalid regular expression in the configuration file is reported with
+   the element and attribute that hold it, as in: Bad regular expression
+   "a(b" in <rewrite regexp>. Most extensions only gave
+   Re__Parse_buffer.Parse_error. This applies to Accesscontrol,
+   Outputfilter, Redirectmod, Revproxy, Rewritemod, Staticmod and Userconf.
+   Their run and create_redirection functions raise Error_in_config_file with
+   the same message.
+ * Extendconfiguration: an invalid regular expression or element in <charset>
+   or <contenttype> is reported when the configuration file is read. The
+   server started, and then answered 500 to every request. The regular
+   expressions are also no longer compiled again for each request.
 
 ==== 8.0.0 (2026-09-24) ===
 

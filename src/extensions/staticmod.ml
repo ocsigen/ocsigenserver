@@ -435,21 +435,11 @@ let parse_config userconf _ : Ocsigen.Extensions.parse_config_aux =
                       {!opt with opt_dir = Some (rewrite_local_path userconf s)}
                 )
               ; Configuration.attribute ~name:"regexp" (fun s ->
-                    let s =
-                      try Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ s ^ "$")
-                      with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
-                        badconfig
-                          "Bad regexp \"%s\" in <static regexp=\"...\" />" s
-                    in
+                    let s = config_regexp ~where:"<static regexp>" s in
                     opt := {!opt with opt_regexp = Some s}
                 )
               ; Configuration.attribute ~name:"code" (fun s ->
-                    let c =
-                      try Ocsigen_base.Lib.Netstring_pcre.regexp ("^" ^ s ^ "$")
-                      with Re.Pcre.Parse_error | Re.Pcre.Not_supported ->
-                        badconfig "Bad regexp \"%s\" in <static code=\"...\" />"
-                          s
-                    in
+                    let c = config_regexp ~where:"<static code>" s in
                     opt := {!opt with opt_code = Some c}
                 )
               ; Configuration.attribute ~name:"dest" (fun s ->
@@ -499,16 +489,17 @@ let () =
     ~fun_site:(fun path _ -> parse_config path)
     ()
 
-(* TODO: fix names and types, preprocess as we do for XML *)
+(* TODO: fix names and types *)
 
 (* Registration for static linking: *)
-let preprocess s = "^" ^ s ^ "$"
-
 let run ?dir ?regexp ?dest ?code ?cache ?root ?(hide_dotfiles = true) () =
   let kind =
     kind dir
-      (Option.map (fun x -> Pcre.regexp (preprocess x)) regexp)
-      (Option.map (fun x -> Pcre.regexp (preprocess x)) code)
+      (Option.map
+         (Ocsigen.Extensions.config_regexp ~where:"<static regexp>")
+         regexp
+      )
+      (Option.map (Ocsigen.Extensions.config_regexp ~where:"<static code>") code)
       (Option.map
          (fun x -> Ocsigen.Extensions.parse_user_dir (rewrite_local_path None x))
          dest

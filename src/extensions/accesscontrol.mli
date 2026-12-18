@@ -54,10 +54,21 @@ type condition
 val ip : string -> condition
 val port : int -> condition
 val ssl : condition
+
 val header : name:string -> regexp:string -> condition
+(** [header ~name ~regexp] is true when a value of header [name] matches
+    [regexp] as a whole. Raises [Ocsigen.Extensions.Error_in_config_file] if
+    [regexp] is not a valid regular expression. *)
+
 val method_ : Cohttp.Code.meth -> condition
 val protocol : Cohttp.Code.version -> condition
+
 val path : regexp:string -> condition
+(** [path ~regexp] is true when the path of the request, relative to the
+    site, matches [regexp] as a whole. Raises
+    [Ocsigen.Extensions.Error_in_config_file] if [regexp] is not a valid
+    regular expression. *)
+
 val and_ : condition list -> condition
 val or_ : condition list -> condition
 val not_ : condition -> condition
@@ -72,6 +83,10 @@ val iffound : Ocsigen.Server.instruction list -> Ocsigen.Server.instruction
 
 val ifnotfound :
   ?code:string -> Ocsigen.Server.instruction list -> Ocsigen.Server.instruction
+(** [ifnotfound ?code instrs] runs [instrs] if no page has been found so far,
+    and, with [code], if the error code matches it as a whole. Raises
+    [Ocsigen.Extensions.Error_in_config_file] if [code] is not a valid regular
+    expression. *)
 
 val notfound : Ocsigen.Server.instruction
 val nextsite : Ocsigen.Server.instruction
