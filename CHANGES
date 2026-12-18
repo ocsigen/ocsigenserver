@@ -183,9 +183,11 @@ New features:
      a connection idle between two requests is closed. Behind a reverse proxy
      that keeps its connections to the server alive, the idle timeout of the
      proxy must be below this one.
-   Producing a response is not bounded, so that long computations, streamed
-   responses and Eliom's comet requests are not cut. A single ticker checks
-   all the connections once a second; reads and writes cost no timer.
+   A request whose body does not arrive in time is recorded in the access log
+   with status 408 (Request Timeout), and is not logged as an error of the
+   server. Producing a response is not bounded, so that long computations,
+   streamed responses and Eliom's comet requests are not cut. A single ticker
+   checks all the connections once a second; reads and writes cost no timer.
  * Security: when the server is full (<maxconnected>), it makes room for a new
    client by closing the oldest connection that its client is not using (idle,
    without the start of a request, or with a TLS handshake not finished), as
@@ -380,7 +382,12 @@ Bug fixes:
    answered with 400. cohttp takes such an end of connection for the end of
    the body, so that a raw body, or the last value of a URL-encoded form, was
    cut short in silence. Multipart bodies were already rejected, for lack of
-   their final boundary. A chunked body cut short is not detected yet.
+   their final boundary. A chunked body cut short by a normal close of the
+   connection is not detected yet.
+ * A client that resets the connection, or breaks its TLS session, in the
+   middle of a request body, chunked or not, no longer logs an error and a 500:
+   reading the body fails with Request.Truncated_body, logged at the info
+   level, and the request is recorded with 400.
  * The "shutdown notimeout" order of the command pipe no longer raises an
    exception: as the server does not wait for the requests in progress yet, it
    exits at once, like "shutdown". A delay that is not a number is now

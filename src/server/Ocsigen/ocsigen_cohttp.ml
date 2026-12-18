@@ -205,7 +205,10 @@ let allows_keep_alive version headers =
      announced length. cohttp takes the end of the connection in the middle of
      a body of known length for the end of the body, so that a client that
      leaves in the middle of an upload would have it handled as if it were
-     complete. A chunked body cannot be checked from here. *)
+     complete. A chunked body cannot be checked from here.
+   - Reading also fails with [Request.Truncated_body], chunked or not, if the
+     client resets the connection, or breaks its TLS session, before the end
+     of the body: that is not an error of the server. *)
 let checked_body request body =
   let length =
     match Http.Header.get_transfer_encoding (Http.Request.headers request) with
@@ -219,11 +222,54 @@ let checked_body request body =
              Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long
          )
         )
-  | `Stream chunks, _, _ when Option.is_some length || Option.is_some limit ->
-      let received = ref 0L in
+  | `Stream chunks, _, _ ->
+      let received = ref 0L and cut = ref false in
+      (* The client reset the connection, or broke its TLS session: the body
+         ends there, also for the later reads. *)
+      let truncated exn =
+        Logs.debug ~src:section (fun fmt ->
+            fmt "Reading a request body failed: %s" (Printexc.to_string exn)
+        );
+        cut := true;
+        Lwt.fail Request.Truncated_body
+      in
+      (* cohttp wraps the errors of the socket ([Unix_error]) in an exception
+         of its own, which [IO.catch] returns. Those caused by the client end
+         the body; the others now go through as the bare [Unix_error], without
+         cohttp's wrapper. The errors of TLS come as [Ssl.Read_error]. The
+         connection guard fails its reads with [Timed_out], which goes
+         through. A connection whose retransmissions or keep-alive probes time
+         out fails with [ETIMEDOUT], or on Linux with [EHOSTUNREACH] or
+         [ENETUNREACH]. *)
+      let next_chunk () =
+        if !cut
+        then Lwt.fail Request.Truncated_body
+        else
+          Lwt.try_bind
+            (fun () ->
+              Cohttp_lwt_unix.Private.IO.catch (fun () -> Lwt_stream.get chunks)
+            )
+            (function
+              | Ok chunk -> Lwt.return chunk
+              | Error
+                  ( Unix.Unix_error
+                      ( ( Unix.ECONNRESET | Unix.ECONNABORTED | Unix.ETIMEDOUT
+                        | Unix.EHOSTUNREACH | Unix.ENETUNREACH )
+                      , _
+                      , _
+                      ) as exn
+                  ) ->
+                  truncated exn
+              | Error exn -> Lwt.fail exn
+              )
+            (function
+              | Ssl.Read_error _ as exn -> truncated exn
+              | exn -> Lwt.reraise exn
+              )
+      in
       `Stream
         (Lwt_stream.from (fun () ->
-             Lwt_stream.get chunks >>= function
+             next_chunk () >>= function
              | Some chunk as c -> (
                  received :=
                    Int64.add !received (Int64.of_int (String.length chunk));
@@ -286,15 +332,24 @@ let handler
        what went wrong: as an error when the server failed, as a warning when
        a file could not be read, and as information when the request was bad.
        The answers an extension chose on purpose stay at the debug level. *)
+    (* The body parsers of [Request.post_params] and [Request.files] read the
+       body through an [Ocsigen_stream], which wraps the failures of its reads
+       in [Interrupted]: they are handled, and logged, as if the body had been
+       read directly. *)
+    let cause =
+      match exn with
+      | Ocsigen_base.Ocsigen_stream.Interrupted cause -> cause
+      | exn -> exn
+    in
     let log level what =
       Logs.msg ~src:section level (fun fmt ->
           fmt
             ("%s while handling request." ^^ "@\n%s")
-            what (Printexc.to_string exn)
+            what (Printexc.to_string cause)
       )
     in
     let headers, ret_code, explicit_msg, cookies =
-      match exn with
+      match cause with
       | Ocsigen_http_error (cookies, code) ->
           log Logs.Debug "Got exception";
           None, code, None, cookies
@@ -307,17 +362,14 @@ let handler
       | Ocsigen_base.Lib.Ocsigen_Bad_Request ->
           log Logs.Info "Bad request";
           None, `Bad_request, None, Ocsigen_cookie_map.empty
-      (* The body parsers of [Request.post_params] read it through an
-         [Ocsigen_stream], which wraps its failures in [Interrupted]. *)
-      | Request.Truncated_body
-      | Ocsigen_base.Ocsigen_stream.Interrupted Request.Truncated_body ->
+      | Request.Truncated_body ->
           Logs.info ~src:section (fun fmt ->
-              fmt "The body of a request ended before its Content-Length"
+              fmt
+                "The client closed or reset the connection before the end of \
+                 the body of its request"
           );
           None, `Bad_request, None, Ocsigen_cookie_map.empty
-      | Ocsigen_base.Lib.Ocsigen_Request_too_long
-      | Ocsigen_base.Ocsigen_stream.Interrupted
-          Ocsigen_base.Lib.Ocsigen_Request_too_long ->
+      | Ocsigen_base.Lib.Ocsigen_Request_too_long ->
           Logs.info ~src:section (fun fmt ->
               fmt
                 "Request body too large (see the <maxrequestbodysize> and \

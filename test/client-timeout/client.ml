@@ -8,7 +8,9 @@
    closed in time when the server closes it no earlier than half a second
    before its bound, and no later than 3.5 seconds after (the server checks its
    bounds once a second). A read never waits more than 10 seconds, so that a
-   server that does not close shows as such instead of hanging the test. *)
+   server that does not close shows as such instead of hanging the test. A
+   client that resets its connection does so 1 second after sending the start
+   of its body, at least 1 second before the server would time out. *)
 
 type event = Data of string | Ended
 
@@ -223,11 +225,30 @@ let slow_body conn =
     body;
   print_response conn
 
-(* A body that stops after 3 of its 10 bytes. *)
-let stalled_body conn =
-  conn.send
-    (request ~meth:"POST" ~headers:["Content-Length: 10"] "/length" ^ "abc");
+let form = "Content-Type: application/x-www-form-urlencoded"
+
+(* Sends a request to [path], with the extra [headers], and only the first 3
+   bytes of its body: of its 10 bytes, or with [chunked], of its first chunk of
+   5 bytes. *)
+let send_partial_body ?(chunked = false) ?(headers = []) path conn =
+  let framing, start =
+    if chunked
+    then "Transfer-Encoding: chunked", "5\r\na=b"
+    else "Content-Length: 10", "a=b"
+  in
+  conn.send (request ~meth:"POST" ~headers:(framing :: headers) path ^ start)
+
+(* A body that stops coming. *)
+let stalled_body ?headers path conn =
+  send_partial_body ?headers path conn;
   await_close conn ~bound:timeout ~since:(Unix.gettimeofday ())
+
+(* A body cut by a reset of the connection, once the server is reading it. *)
+let reset_body ?chunked ?headers path conn =
+  send_partial_body ?chunked ?headers path conn;
+  Unix.sleepf 1.;
+  Unix.setsockopt_optint conn.fd Unix.SO_LINGER (Some 0);
+  Unix.close conn.fd
 
 (* A body of 100 bytes, one byte every 1.5 s: each byte comes within the
    timeout, but at 0.67 bytes per second, below the minimum rate ("R-U-Dead-Yet"
@@ -476,7 +497,12 @@ let () =
       | "keepalive-reuse" -> keepalive_reuse conn
       | "slow-response" -> slow_response conn
       | "slow-body" -> slow_body conn
-      | "stalled-body" -> stalled_body conn
+      | "stalled-body" -> stalled_body "/length" conn
+      (* A form, which the server decodes as Eliom does. *)
+      | "stalled-form" -> stalled_body ~headers:[form] "/form" conn
+      | "reset-body" -> reset_body "/length?reset" conn
+      | "reset-chunked" -> reset_body ~chunked:true "/length?reset" conn
+      | "reset-form" -> reset_body ~headers:[form] "/form?reset" conn
       | "drip-body" -> drip_body conn
       | "slow-reader" -> slow_reader conn
       | _ -> failwith ("unknown scenario " ^ scenario)
