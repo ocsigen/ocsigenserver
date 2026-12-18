@@ -194,6 +194,18 @@ let allows_keep_alive version headers =
   | `HTTP_1_1 -> true
   | `HTTP_1_0 | `Other _ -> List.mem "keep-alive" options
 
+(* Whether the length announced for the body of [request] is above
+   <maxrequestbodysize>. *)
+let oversized request =
+  match
+    ( Http.Header.get_transfer_encoding (Http.Request.headers request)
+    , Config.get_maxrequestbodysize () )
+  with
+  | Http.Transfer.Fixed length, Some limit -> Int64.compare length limit > 0
+  | (Http.Transfer.Fixed _ | Http.Transfer.Chunked | Http.Transfer.Unknown), _
+    ->
+      false
+
 (* [body], checked against the length announced by [request] and against
    <maxrequestbodysize>:
    - Reading more than <maxrequestbodysize> bytes fails with
@@ -212,7 +224,7 @@ let checked_body request body =
     | Http.Transfer.Chunked | Http.Transfer.Unknown -> None
   and limit = Config.get_maxrequestbodysize () in
   match body, length, limit with
-  | `Stream _, Some length, Some limit when Int64.compare length limit > 0 ->
+  | `Stream _, _, _ when oversized request ->
       `Stream
         (Lwt_stream.from (fun () ->
              Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long
@@ -467,10 +479,13 @@ let handler
           and the response allow it, and the response says whether it is.
           Once the response is written, the connection waits for the next
           request, or is closed. It is closed after a rejected request too,
-          which is safer, and after a failure to read the body of the
-          request. *)
+          which is safer, after a failure to read the body of the request,
+          and when the body is announced above <maxrequestbodysize>: cohttp
+          would otherwise read it all before the response, if the handler
+          left it unread. *)
       let keep_alive =
         keep_alive_requested && (not body_error)
+        && (not (oversized cohttp_request))
         && ( match action with
           | `Reject _ -> false
           | `Serve | `Server_options -> true

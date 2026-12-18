@@ -1,7 +1,8 @@
 (* End-to-end checks for <maxrequestbodysize>, set here to 1000 bytes. The
    [echo] instruction reads the whole body of a request and answers with its
    length or, for /params, decodes its POST parameters (urlencoded or
-   multipart) and answers with their number and total size. *)
+   multipart) and answers with their number and total size. /ignore answers
+   without reading the body. *)
 
 let respond body =
   Lwt.return
@@ -17,6 +18,7 @@ let echo _vh _config_info _path = function
   | Ocsigen.Extensions.Req_not_found (_, {Ocsigen.Extensions.request_info; _})
     -> (
     match Ocsigen.Request.path request_info with
+    | ["ignore"] -> respond "ignored"
     | ["params"] -> (
       match Ocsigen.Request.post_params request_info None None with
       | None -> respond "no parameters"

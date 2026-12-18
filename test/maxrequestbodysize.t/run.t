@@ -47,6 +47,12 @@ send all of it.
   $ slow_post -H 'Transfer-Encoding: chunked' --data-binary @huge http://x/
   Error: Request Entity Too Large (413), Connection: close
 
+So is a response to a request whose body is announced above the limit, when
+the server does not read the body:
+
+  $ slow_post --data-binary @huge http://x/ignore
+  ignored (200), Connection: close
+
 The limit also applies to the POST parameters, urlencoded or multipart:
 
   $ post --data-urlencode x@small http://x/params

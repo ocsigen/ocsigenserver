@@ -196,7 +196,9 @@ New features:
    connection, and is sent without waiting for the rest of the body. The
    server reads and drops the rest for at most <timeout> seconds. It used to
    read the whole body before refusing it, so that a client could make it
-   wait for a large or slow upload.
+   wait for a large or slow upload. A response to a request whose body is
+   announced above <maxrequestbodysize> closes the connection too, even if
+   the body is not read.
  * New <maxconnectionsperaddress> option (~max_connections_per_address): the
    maximum number of simultaneous connections from a single client address
    (an IPv6 address counts for its /64 network). No limit by default.
