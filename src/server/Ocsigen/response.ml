@@ -47,7 +47,60 @@ module Body = struct
     in
     make ~release encoding (fun write -> Cohttp_lwt.Body.write_body write body)
 
-  let write {write; _} = write
+  exception Too_short of {announced : int64; written : int64}
+  exception Too_long of {announced : int64}
+
+  let () =
+    Printexc.register_printer (function
+      | Too_short {announced; written} ->
+          Some
+            (Printf.sprintf "body ended after %Ld of the %Ld bytes announced"
+               written announced
+            )
+      | Too_long {announced} ->
+          Some
+            (Printf.sprintf "body longer than the %Ld bytes announced" announced)
+      | _ -> None
+    )
+
+  (* A body of fixed length is cut at its length, and fails if it does not
+     have it, so that whoever writes it, the server or a body that wraps it,
+     knows that the client cannot read it as announced. *)
+  let write {write; encoding; _} send =
+    match encoding with
+    | Transfer.Chunked | Transfer.Unknown -> write send
+    | Transfer.Fixed announced ->
+        let written = ref 0L and too_long = ref false in
+        let send s =
+          let total = Int64.add !written (Int64.of_int (String.length s)) in
+          if Int64.compare total announced > 0
+          then (
+            let rest = Int64.to_int (Int64.sub announced !written) in
+            let* () = send (String.sub s 0 rest) in
+            written := announced;
+            too_long := true;
+            Lwt.fail (Too_long {announced})
+          )
+          else (
+            written := total;
+            send s
+          )
+        in
+        Lwt.try_bind
+          (fun () -> write send)
+          (fun () ->
+            if !too_long
+            then Lwt.fail (Too_long {announced})
+            else if Int64.compare !written announced < 0
+            then Lwt.fail (Too_short {announced; written = !written})
+            else Lwt.return_unit
+          )
+          (fun exn ->
+            if !too_long
+            then Lwt.fail (Too_long {announced})
+            else Lwt.reraise exn
+          )
+
   let transfer_encoding {encoding; _} = encoding
   let release {release; _} = release ()
 end
@@ -293,16 +346,10 @@ let respond_file
                   in
                   cat_loop ()
                 in
-                let* () =
-                  Lwt.catch send (fun exn ->
-                      Logs.warn (fun m ->
-                          m "Error resolving file %s (%s)" fname
-                            (Printexc.to_string exn)
-                      );
-                      Lwt.return_unit
-                  )
-                in
-                close ()
+                (* A failure, to read the file or to send it, is left to the
+                    writer of the body, which closes the connection; so is a
+                    file that became shorter than the length announced. *)
+                Lwt.finalize send close
               in
               (* Without its body, as for HEAD, the response still closes the
                   file. *)
@@ -429,6 +476,35 @@ let wire_encoding ~version {a_body; _} =
       Transfer.Unknown
   | _, Transfer.Fixed length -> Transfer.Fixed length
 
+type write_error = Client_error of exn | Body_error of exn
+
+(* [write_checked send_raw body] writes [body] with [send_raw], and says
+   whether the client got it as announced (see {!Body.write}). The client
+   cannot tell a body of fixed length that ends early, or that failed, from the
+   beginning of the next response. The connection is lost once writing to it
+   fails, whatever the body does next. *)
+let write_checked send_raw body =
+  let client_error = ref None in
+  let send s =
+    Lwt.catch
+      (fun () -> send_raw s)
+      (fun exn ->
+        if Option.is_none !client_error then client_error := Some exn;
+        Lwt.reraise exn
+      )
+  in
+  let result error =
+    Lwt.return
+      ( match !client_error with
+      | Some exn -> Error (Client_error exn)
+      | None -> error
+      )
+  in
+  Lwt.try_bind
+    (fun () -> Body.write body send)
+    (fun () -> result (Ok ()))
+    (fun exn -> result (Error (Body_error exn)))
+
 (* The response to HEAD keeps the headers of the response to GET, framing
    included (RFC 9110 9.3.2), but a client reads no body after it: the bytes of
    one would be taken for the start of the next response on the connection. A
@@ -459,9 +535,21 @@ let to_response_expert ~meth ~version t =
       if sends_body ~meth t
       then
         let writer = R.make_body_writer ~flush:false res oc in
-        let* () = Body.write t.a_body (R.write_body writer) in
-        write_footer encoding oc
-      else Body.release t.a_body )
+        let* result = write_checked (R.write_body writer) t.a_body in
+        match result with
+        | Ok () ->
+            Lwt.catch
+              (fun () ->
+                let+ () = write_footer encoding oc in
+                Ok ()
+              )
+              (fun exn -> Lwt.return_error (Client_error exn))
+        (* A chunked body that failed does not get its last chunk: the client
+           sees that it is incomplete. *)
+        | Error _ as error -> Lwt.return error
+      else
+        let+ () = Body.release t.a_body in
+        Ok () )
 
 let response t = t.a_response
 let body t = t.a_body

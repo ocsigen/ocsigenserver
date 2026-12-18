@@ -255,6 +255,34 @@ let error_response ?headers ?msg (status : Cohttp.Code.status) =
   in
   Response.respond_error ?headers ~status ~body ()
 
+(* Why the body of the response to [request] did not reach the client as
+   announced, before its connection is closed. A client that goes away is
+   common; a body that fails, or that does not have the length it announced,
+   is a fault of the server, of the application, or of the target of a reverse
+   proxy. *)
+let log_write_error request error =
+  let response =
+    Printf.sprintf "the response to %s %s"
+      (Cohttp.Code.string_of_method (Request.meth request))
+      (Access_log.escape (Uri.path (Request.uri request)))
+  in
+  match (error : Response.write_error) with
+  (* The expiry of the connection has been logged. A body that streams the
+     body of the request fails that way too. *)
+  | Client_error Connection_guard.Timed_out
+  | Body_error Connection_guard.Timed_out ->
+      ()
+  | Client_error exn ->
+      Logs.info ~src:section (fun fmt ->
+          fmt "The client went away while %s was sent: %s" response
+            (Printexc.to_string exn)
+      )
+  | Body_error exn ->
+      Logs.warn ~src:section (fun fmt ->
+          fmt "Closing the connection: %s failed: %s" response
+            (Printexc.to_string exn)
+      )
+
 let handler
     ~ssl ~address ~port ~connector ~guard (flow, conn) cohttp_request body =
   (* cohttp calls this once the headers of [cohttp_request] have arrived. *)
@@ -483,20 +511,18 @@ let handler
         ( res
         , fun ic oc ->
             Lwt.wakeup start_writing ();
-            write_body ic oc >>= fun () ->
-            if keep_alive
-            then (
-              Connection_guard.set_phase guard Connection_guard.Idle;
-              Lwt.return_unit
-            )
-            else (
-              Connection_guard.close guard;
-              (* cohttp would read the next request, which may already be in
-                  its buffer, out of reach of the guard: no request is served
-                  after this one (RFC 9112, section 9.6). [Timed_out] ends the
-                  connection quietly (see [serve_guarded]). *)
-              Lwt.fail Connection_guard.Timed_out
-            )
+            write_body ic oc >>= function
+            | Ok () when keep_alive ->
+                Connection_guard.set_phase guard Connection_guard.Idle;
+                Lwt.return_unit
+            | result ->
+                Result.iter_error (log_write_error request) result;
+                Connection_guard.close guard;
+                (* cohttp would read the next request, which may already be in
+                    its buffer, out of reach of the guard: no request is served
+                    after this one (RFC 9112, section 9.6). [Timed_out] ends the
+                    connection quietly (see [serve_guarded]). *)
+                Lwt.fail Connection_guard.Timed_out
         )
     )
     (fun () ->

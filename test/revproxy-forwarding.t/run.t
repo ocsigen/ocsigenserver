@@ -171,6 +171,18 @@ make the proxy close the connection to the client:
   
   ok
 
+But a target that closes its connection before the end of a body of known
+length does, as the client would read the next response as the rest of the
+body. curl reports the body it got as incomplete (code 18), rather than
+waiting for the rest until its timeout (code 28):
+
+  $ curl -s -o /dev/null -w '%{http_code} %{size_download}\n' --max-time 10 \
+  >   http://127.0.0.1:$PORT7/short; echo "curl: $?"
+  200 5
+  curl: 18
+  $ grep -o 'Closing the connection: .*' proxy-raw.log
+  Closing the connection: the response to GET /short failed: body ended after 5 of the 100 bytes announced
+
 A client that leaves before the end of a response makes the proxy close its
 connection to the target, which would otherwise stay open:
 

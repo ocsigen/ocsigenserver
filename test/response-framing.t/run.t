@@ -175,6 +175,100 @@ A response with a 204 or 304 status has no body, nor any framing header:
   
   $ get http://x/not-modified
   HTTP/1.1 304 Not Modified
+  vary: accept-encoding
   server: Ocsigen
   connection: keep-alive
   
+
+A body that does not have the length its Content-Length announces would make
+the client read the next response as the rest of the body, or the rest of the
+body as the next response. The connection is closed after it instead, here
+before the response to the second request, and the server says why:
+
+  $ framing () {
+  >   ../response-framing/client.exe "GET $1" 'GET length-fixed' \
+  >   | grep -viE '^(date|etag|last-modified): ' | tr -d '\r'; echo
+  > }
+  $ framing short-fixed
+  HTTP/1.1 200 OK
+  server: Ocsigen
+  content-length: 10
+  connection: keep-alive
+  
+  short
+  
+  $ framing long-fixed
+  HTTP/1.1 200 OK
+  server: Ocsigen
+  content-length: 4
+  connection: keep-alive
+  
+  too 
+  
+  $ framing failing-fixed
+  HTTP/1.1 200 OK
+  server: Ocsigen
+  content-length: 10
+  connection: keep-alive
+  
+  fail
+  
+
+So is a file that became shorter than when its response was made:
+
+  $ framing truncated-file
+  HTTP/1.1 200 OK
+  content-type: text/plain
+  accept-ranges: bytes
+  vary: accept-encoding
+  server: Ocsigen
+  content-length: 10
+  connection: keep-alive
+  
+  0123
+  
+
+Also when it is compressed, and sent chunked: the compressed body fails with
+the file, and does not get its last chunk. Its bytes are not shown:
+
+  $ ../response-framing/client.exe 'GET truncated-file Accept-Encoding:gzip' \
+  >   'GET length-fixed' | grep -a -e '^HTTP/' -e '^content-encoding:' \
+  >   | tr -d '\r'
+  HTTP/1.1 200 OK
+  content-encoding: gzip
+
+A chunked body that fails does not get its last chunk:
+
+  $ framing failing-chunked
+  HTTP/1.1 200 OK
+  server: Ocsigen
+  transfer-encoding: chunked
+  connection: keep-alive
+  
+  4
+  fail
+  
+
+A response without a body is not short:
+
+  $ ../response-framing/client.exe 'HEAD short-fixed' 'GET length-fixed' \
+  >   | grep -viE '^date: ' | tr -d '\r'
+  HTTP/1.1 200 OK
+  server: Ocsigen
+  content-length: 10
+  connection: keep-alive
+  
+  HTTP/1.1 200 OK
+  content-length: 5
+  server: Ocsigen
+  connection: close
+  
+  world
+
+  $ grep -o 'Closing the connection: .*' log/warnings.log
+  Closing the connection: the response to GET /short-fixed failed: body ended after 5 of the 10 bytes announced
+  Closing the connection: the response to GET /long-fixed failed: body longer than the 4 bytes announced
+  Closing the connection: the response to GET /failing-fixed failed: Failure("the body failed")
+  Closing the connection: the response to GET /truncated-file failed: body ended after 4 of the 10 bytes announced
+  Closing the connection: the response to GET /truncated-file failed: body ended after 4 of the 10 bytes announced
+  Closing the connection: the response to GET /failing-chunked failed: Failure("the body failed")

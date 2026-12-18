@@ -73,6 +73,11 @@ Incompatible changes:
    the body by reading it to the end. An extension that replaces a body
    without writing it must free it with Ocsigen.Response.Body.release, which
    logs a failure instead of raising it, and calls ~release once at most.
+   The body writer that to_response_expert returns now has type
+   (unit, Ocsigen.Response.write_error) result Lwt.t: an Error means that the
+   body did not reach the client as announced, and that the connection must
+   be closed. Ocsigen.Response.Body.write fails with Body.Too_short or
+   Body.Too_long when a body of fixed length does not have its length.
  * Ocsigen.Multipart.post_params takes a function (~on_file) that it calls
    with the name of each uploaded file it creates, so that the caller can
    remove it.
@@ -275,6 +280,17 @@ Bug fixes:
    server serves. Responses with a 1xx, 204 or 304 status no longer get a
    "Content-Length: 0" either. The access log gives 0 as the size of a response
    to HEAD.
+ * Security: the connection is now closed after a response whose body does not
+   have the length that its Content-Length announces, or that fails once its
+   headers are sent: a file truncated while it is sent, a Revproxy target that
+   closes its connection before the end of a body of known length, or a wrong
+   length given by an application. The client, or a reverse proxy that keeps
+   its connections to the server alive, read the next response on the
+   connection as the rest of the body, so that responses could reach the wrong
+   user. A body longer than announced is cut. Such a body compressed by
+   Deflatemod is not given its last chunk. This is logged as a warning. A
+   client that leaves during a download is now logged at the info level
+   (source ocsigen:cohttp), no longer as a warning.
  * Static files: If-Range now uses a strong comparison, as RFC 9110 requires.
    The weak ETag of a file no longer matches it, and the Last-Modified date
    matches only once the file has not changed for a second. A client could
