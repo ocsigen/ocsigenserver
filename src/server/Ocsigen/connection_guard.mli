@@ -39,7 +39,14 @@ type phase =
   | Request
       (** Handling a request: reading its body, producing and sending the
           response. *)
-  | Closing  (** Ending the connection. *)
+  | Last_response
+      (** Sending a response after which the connection is closed. The rest of
+          the body of the request may still be read meanwhile, unbounded: the
+          client may wait for the response before it sends more. Only the
+          writes are bounded. *)
+  | Closing
+      (** Ending the connection: receiving what remains of the body of the last
+          request, which is dropped, and sending a TLS close_notify. *)
 
 type t
 (** The guard of a connection. *)
@@ -77,13 +84,6 @@ val set_phase : t -> phase -> unit
     read of at least one byte while {!Idle} enters {!Headers} by itself. Once
     the connection has expired, or has been closed, its phase no longer
     changes. *)
-
-val close : t -> unit
-(** [close t] closes the connection of [t] properly, as happens by itself to a
-    connection idle longer than the keep-alive timeout: its reads fail with
-    {!Timed_out}, the pending one and the later ones, and it enters {!Closing}.
-    It is meant for the end of a response after which the connection is not
-    kept alive. *)
 
 val phase : t -> phase
 val expired : t -> bool

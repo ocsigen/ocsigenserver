@@ -194,13 +194,24 @@ let allows_keep_alive version headers =
   | `HTTP_1_1 -> true
   | `HTTP_1_0 | `Other _ -> List.mem "keep-alive" options
 
+(* Whether the length announced for the body of [request] is above
+   <maxrequestbodysize>. *)
+let oversized request =
+  match
+    ( Http.Header.get_transfer_encoding (Http.Request.headers request)
+    , Config.get_maxrequestbodysize () )
+  with
+  | Http.Transfer.Fixed length, Some limit -> Int64.compare length limit > 0
+  | (Http.Transfer.Fixed _ | Http.Transfer.Chunked | Http.Transfer.Unknown), _
+    ->
+      false
+
 (* [body], checked against the length announced by [request] and against
    <maxrequestbodysize>:
    - Reading more than <maxrequestbodysize> bytes fails with
      [Ocsigen_Request_too_long], which the server answers with 413. When the
      announced length is above the limit, the first read fails, before any of
-     the body is read. cohttp still reads and discards the rest of the body
-     before the response is sent.
+     the body is read. The 413 closes the connection (see [body_error]).
    - Reading fails with [Request.Truncated_body] if the body ends before the
      announced length. cohttp takes the end of the connection in the middle of
      a body of known length for the end of the body, so that a client that
@@ -213,7 +224,7 @@ let checked_body request body =
     | Http.Transfer.Chunked | Http.Transfer.Unknown -> None
   and limit = Config.get_maxrequestbodysize () in
   match body, length, limit with
-  | `Stream _, Some length, Some limit when Int64.compare length limit > 0 ->
+  | `Stream _, _, _ when oversized request ->
       `Stream
         (Lwt_stream.from (fun () ->
              Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long
@@ -241,6 +252,16 @@ let checked_body request body =
          )
         )
   | body, _, _ -> body
+
+(* Whether [exn] is a failure to read the body of a request. The response then
+   closes the connection, so that cohttp sends it at once, without waiting for
+   the rest of the body, which it drops meanwhile. *)
+let rec body_error = function
+  | Request.Truncated_body | Ocsigen_base.Lib.Ocsigen_Request_too_long
+  | Ocsigen_base.Lib.Input_is_too_large | Connection_guard.Timed_out ->
+      true
+  | Ocsigen_base.Ocsigen_stream.Interrupted exn -> body_error exn
+  | _ -> false
 
 (* The response for an error [status]. Never leak the OCaml exception
    (constructor names, file paths, ...) to the client: the details stay in the
@@ -390,7 +411,7 @@ let handler
       Lwt.catch
         (fun () ->
           match action with
-          | `Serve -> connector request
+          | `Serve -> connector request >|= fun response -> response, false
           | `Server_options ->
               (* For the server as a whole (RFC 9110, section 9.3.7), a
                    fixed list: the methods of static files (GET and HEAD) and
@@ -402,14 +423,14 @@ let handler
                   "GET, HEAD, POST, PUT, DELETE, OPTIONS"
               in
               Lwt.return
-                (Response.respond_string ~headers ~status:`OK ~body:"" ())
+                (Response.respond_string ~headers ~status:`OK ~body:"" (), false)
           | `Reject (status, reason) ->
               Logs.info ~src:section (fun fmt ->
                   fmt "Request from %s rejected: %s"
                     (Request.client_ip_to_string request)
                     reason
               );
-              Lwt.return (error_response status)
+              Lwt.return (error_response status, false)
         )
         (function
           | Ocsigen_is_dir fun_request ->
@@ -417,10 +438,11 @@ let handler
                 fun_request request |> Uri.to_string
                 |> Cohttp.Header.init_with "location"
               and status = `Moved_permanently in
-              Lwt.return (Response.respond_string ~headers ~status ~body:"" ())
-          | exn -> Lwt.return (handle_error exn)
+              Lwt.return
+                (Response.respond_string ~headers ~status ~body:"" (), false)
+          | exn -> Lwt.return (handle_error exn, body_error exn)
           )
-      >>= fun response ->
+      >>= fun (response, body_error) ->
       ( match Field_check.response_error response with
         | None -> Lwt.return response
         | Some what ->
@@ -457,9 +479,13 @@ let handler
           and the response allow it, and the response says whether it is.
           Once the response is written, the connection waits for the next
           request, or is closed. It is closed after a rejected request too,
-          which is safer. *)
+          which is safer, after a failure to read the body of the request,
+          and when the body is announced above <maxrequestbodysize>: cohttp
+          would otherwise read it all before the response, if the handler
+          left it unread. *)
       let keep_alive =
-        keep_alive_requested
+        keep_alive_requested && (not body_error)
+        && (not (oversized cohttp_request))
         && ( match action with
           | `Reject _ -> false
           | `Serve | `Server_options -> true
@@ -483,6 +509,10 @@ let handler
         ( res
         , fun ic oc ->
             Lwt.wakeup start_writing ();
+            (* cohttp drops the rest of the body of the request meanwhile, which
+               the client may not send: it must not cut the response. *)
+            if not keep_alive
+            then Connection_guard.set_phase guard Connection_guard.Last_response;
             write_body ic oc >>= fun () ->
             if keep_alive
             then (
@@ -490,12 +520,11 @@ let handler
               Lwt.return_unit
             )
             else (
-              Connection_guard.close guard;
-              (* cohttp would read the next request, which may already be in
-                  its buffer, out of reach of the guard: no request is served
-                  after this one (RFC 9112, section 9.6). [Timed_out] ends the
-                  connection quietly (see [serve_guarded]). *)
-              Lwt.fail Connection_guard.Timed_out
+              (* cohttp serves no request after this one (RFC 9112, section
+                 9.6). It may still read and drop the rest of the body of this
+                 one, within the bounds of the closing phase. *)
+              Connection_guard.set_phase guard Connection_guard.Closing;
+              Lwt.return_unit
             )
         )
     )
@@ -590,7 +619,8 @@ let on_expiry ~fd ~client phase =
         ( match phase with
         | Connection_guard.Handshake -> "during the TLS handshake"
         | Connection_guard.Headers -> "while sending the headers of a request"
-        | Connection_guard.Idle | Connection_guard.Request ->
+        | Connection_guard.Idle | Connection_guard.Request
+        | Connection_guard.Last_response ->
             "while sending a request or reading a response"
         | Connection_guard.Closing -> "while the connection was ending"
         )
@@ -626,7 +656,13 @@ let end_connection ~guard oc ~finish =
   if Connection_guard.expired guard
   then Lwt.return_unit
   else (
-    Connection_guard.set_phase guard Connection_guard.Closing;
+    (* After a response that closes the connection, the closing phase has
+       already started: its bounds are not reset. *)
+    ( match Connection_guard.phase guard with
+    | Connection_guard.Closing -> ()
+    | Handshake | Headers | Idle | Request | Last_response ->
+        Connection_guard.set_phase guard Connection_guard.Closing
+    );
     Lwt.catch
       (fun () -> Lwt_io.flush oc >>= fun () -> Connection_guard.run guard finish)
       (function

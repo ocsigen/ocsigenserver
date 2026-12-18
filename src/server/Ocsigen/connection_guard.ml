@@ -5,7 +5,7 @@ let section = Logs.Src.create "ocsigen:connection-guard"
 exception Timed_out
 
 type limits = {timeout : int; keepalive_timeout : int; min_rate : int}
-type phase = Handshake | Headers | Idle | Request | Closing
+type phase = Handshake | Headers | Idle | Request | Last_response | Closing
 
 (* The clock of the guards, in seconds, advanced by [tick]. It is coarse, but
    monotonic and free to read, and it lags behind when the server is overloaded,
@@ -59,7 +59,7 @@ let set_phase t phase =
       t.phase_since <- !now;
       match phase with
       | Request -> reset t.reads; reset t.writes
-      | Handshake | Headers | Idle | Closing -> ()
+      | Handshake | Headers | Idle | Last_response | Closing -> ()
     )
   | Closed _ | Expired -> ()
 
@@ -97,7 +97,7 @@ let action t =
     ( match t.phase with
       | Handshake | Headers | Closing ->
           limits.timeout > 0 && elapsed > limits.timeout
-      | Idle -> false
+      | Idle | Last_response -> false
       | Request -> lagging limits t.reads
       )
     || lagging limits t.writes
@@ -107,7 +107,7 @@ let action t =
   | Idle when limits.keepalive_timeout > 0 && elapsed > limits.keepalive_timeout
     ->
       Some Close_idle
-  | Idle | Handshake | Headers | Request | Closing -> None
+  | Idle | Handshake | Headers | Request | Last_response | Closing -> None
 
 let cancel side =
   match side.pending with
@@ -152,13 +152,16 @@ let unused t =
   | Open, Headers when t.reads.bytes = 0 ->
       Some ("had not started a request", t.reads)
   | Open, Handshake -> Some ("had not finished its TLS handshake", t.other)
-  | Open, (Headers | Request | Closing) | (Closed _ | Expired), _ -> None
+  | Open, (Headers | Request | Last_response | Closing)
+  | (Closed _ | Expired), _ ->
+      None
 
 (* Whether a connection is ending, and will make room by itself. *)
 let leaving t =
   match t.state, t.phase with
   | Expired, _ | (Open | Closed _), Closing -> true
-  | (Open | Closed _), (Handshake | Headers | Idle | Request) -> false
+  | (Open | Closed _), (Handshake | Headers | Idle | Request | Last_response) ->
+      false
 
 (* Whether [a] has been in its phase for longer than [b]. *)
 let older a b =
@@ -217,9 +220,6 @@ let create limits phase ~on_expiry =
   Hashtbl.replace guards t.id t;
   t
 
-let close t =
-  match t.state with Open -> close_side t t.reads | Closed _ | Expired -> ()
-
 let tick () =
   incr now;
   Hashtbl.fold
@@ -246,7 +246,7 @@ let count_read t n =
   t.reads.bytes <- t.reads.bytes + n;
   match t.phase with
   | Idle when n > 0 -> set_phase t Headers
-  | Idle | Handshake | Headers | Request | Closing -> ()
+  | Idle | Handshake | Headers | Request | Last_response | Closing -> ()
 
 let count_write t n = t.writes.bytes <- t.writes.bytes + n
 let count_nothing _ _ = ()
