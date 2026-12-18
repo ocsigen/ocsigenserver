@@ -99,6 +99,10 @@
  (deps request-body-limit/test.exe))
 
 (cram
+ (applies_to respond-file)
+ (deps respond-file/server.exe))
+
+(cram
  (applies_to response-fields)
  (deps response-fields/test.exe))
 

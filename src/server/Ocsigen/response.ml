@@ -1,3 +1,5 @@
+(* Ocsigen's own [Request], before [open Cohttp] hides it. *)
+module Ocsigen_request = Request
 open Cohttp
 open Lwt.Syntax
 
@@ -135,17 +137,51 @@ let parse_range size value =
   )
   | _ -> `Full
 
-let respond_file
-    ?headers
-    ?(status = `OK)
-    ?if_match
-    ?if_unmodified_since
-    ?if_none_match
-    ?if_modified_since
-    ?range
-    ?if_range
-    ?content_type
-    fname =
+let respond_file ?headers ?(status = `OK) ?request ?content_type fname =
+  (* The method of the client, to which the response goes, even when an
+     extension has changed the method of the request. *)
+  let meth = Option.map Ocsigen_request.original_meth request in
+  let get_or_head =
+    match meth with Some (`GET | `HEAD) -> true | Some _ | None -> false
+  in
+  (* The conditional headers do not apply to the methods that neither select
+     nor change a representation (RFC 9110 13.2.1). *)
+  let lines name =
+    match request with
+    | None -> []
+    | Some request -> (
+      match Ocsigen_request.original_meth request with
+      | `CONNECT | `OPTIONS | `TRACE -> []
+      | _ -> Ocsigen_request.header_multi request name
+    )
+  in
+  (* A list may be written on several lines. *)
+  let list_field name =
+    match lines name with [] -> None | lines -> Some lines
+  in
+  (* The dates and Range have a single value: they are ignored when they are
+     written on several lines (RFC 9110 13.1.3, 13.1.4 and 14.2). *)
+  let single_field name =
+    match lines name with [value] -> Some value | [] | _ :: _ :: _ -> None
+  in
+  (* A date that is not valid is ignored too. *)
+  let date_field name =
+    Option.bind (single_field name) Ocsigen_http.Header.Date.parse
+  in
+  let module Name = Ocsigen_http.Header.Name in
+  let if_match = list_field Name.if_match
+  and if_unmodified_since = date_field Name.if_unmodified_since
+  and if_none_match = list_field Name.if_none_match
+  and if_modified_since = date_field Name.if_modified_since
+  (* Ranges are only defined for GET (RFC 9110 14.2). *)
+  and range =
+    match meth with
+    | Some `GET -> single_field Name.range
+    | Some _ | None -> None
+  (* If-Range is not ignored when it is written on several lines: the range
+     is then not honoured, as with a validator that does not match (RFC 9110
+     13.1.5). *)
+  and if_range = lines Name.if_range in
   let exception Isnt_a_file in
   (* Copied from [cohttp-lwt-unix] and adapted to [Body]. *)
   Lwt.catch
@@ -168,45 +204,38 @@ let respond_file
             "last-modified" last_modified
         in
         let headers = Option.value headers ~default:(Http.Header.init ()) in
-        (* A date that is not valid is ignored (RFC 9110 13.1.3 and
-            13.1.4). *)
-        let date field = Option.bind field Ocsigen_http.Header.Date.parse in
         (* The file is not modified since a date when its Last-Modified
             date, in whole seconds, is not after it. *)
         let not_modified_since since = Float.trunc s.Unix.st_mtime <= since in
-        (* [If-Match], or else [If-Unmodified-Since], is evaluated first
-            (RFC 9110 13.2.2). [If-Match] uses the strong comparison, which
-            the weak entity-tag never passes: only "*" matches. *)
+        (* The preconditions are evaluated in the order of RFC 9110 13.2.2.
+            [If-Match], or else [If-Unmodified-Since], first. [If-Match] uses
+            the strong comparison, which the weak entity-tag never passes:
+            only "*" matches. *)
         let precondition_failed =
-          match if_match with
-          | Some im ->
+          match if_match, if_unmodified_since with
+          | Some im, _ ->
               not
                 (etag_matches ~equal:Ocsigen_http.Header.Entity_tag.strong_equal
                    im etag
                 )
-          | None -> (
-            match date if_unmodified_since with
-            | Some since -> not (not_modified_since since)
-            | None -> false
-          )
+          | None, Some since -> not (not_modified_since since)
+          | None, None -> false
         in
-        (* [If-None-Match] takes precedence over [If-Modified-Since]
-            (RFC 9110 13.1.3). A date later than now is ignored, as Apache
-            does: the file may change before that date, and the client would
-            keep its stale copy. *)
+        (* Then [If-None-Match], or else [If-Modified-Since] for GET and HEAD
+            only. A date later than now is ignored, as Apache does: the file
+            may change before that date, and the client would keep its stale
+            copy. *)
         let not_modified =
-          match if_none_match with
-          | Some inm ->
+          match if_none_match, if_modified_since with
+          | Some inm, _ ->
               etag_matches ~equal:Ocsigen_http.Header.Entity_tag.weak_equal inm
                 etag
-          | None -> (
-            match date if_modified_since with
-            | Some since when since <= Unix.gettimeofday () ->
-                not_modified_since since
-            | Some _ | None -> false
-          )
+          | None, Some since when get_or_head && since <= Unix.gettimeofday ()
+            ->
+              not_modified_since since
+          | None, (Some _ | None) -> false
         in
-        if precondition_failed
+        if precondition_failed || (not_modified && not get_or_head)
         then Lwt.return (respond ~headers ~status:`Precondition_failed ())
         else if not_modified
         then
@@ -221,10 +250,11 @@ let respond_file
               8.8.2.2): the file may have changed again within that second. *)
           let if_range_ok =
             match if_range with
-            | None -> true
-            | Some v ->
+            | [] -> true
+            | [v] ->
                 String.equal (String.trim v) last_modified
                 && Unix.gettimeofday () -. s.Unix.st_mtime >= 1.
+            | _ :: _ :: _ -> false
           in
           let range =
             match range with

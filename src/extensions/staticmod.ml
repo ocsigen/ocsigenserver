@@ -247,55 +247,21 @@ let gen ~usermode ~hide_dotfiles ?cache dir = function
         let serve () =
           ( match page with
             | Ocsigen.Local_files.RFile fname ->
-                (* The preconditions and the range of the request only
-                   apply to a successful answer, not to an error page (RFC
-                   9110 13.2.1 and 14.2). *)
-                let header name =
-                  if status_filter
-                  then None
-                  else Ocsigen.Request.header request_info name
-                and header_lines name =
-                  if status_filter
-                  then []
-                  else Ocsigen.Request.header_multi request_info name
-                in
-                (* A list header may be written on several lines. *)
-                let list_header name =
-                  match header_lines name with
-                  | [] -> None
-                  | values -> Some values
-                in
-                (* A date has a single value: the field is ignored when it is
-                   written on several lines (RFC 9110 13.1.3 and 13.1.4). *)
-                let date_header name =
-                  match header_lines name with
-                  | [value] -> Some value
-                  | [] | _ :: _ :: _ -> None
-                in
-                (* Ranges are only defined for GET (RFC 9110 14.2). *)
-                let range_header name =
-                  match Ocsigen.Request.meth request_info with
-                  | `GET -> header name
-                  | _ -> None
-                in
                 let {Ocsigen.Extensions.mime_assoc; charset_assoc; _} =
                   request.Ocsigen.Extensions.request_config
+                in
+                (* The preconditions and the range of the request only apply
+                   to a successful answer, not to an error page (RFC 9110
+                   13.2.1 and 14.2). *)
+                let conditional_request =
+                  if status_filter then None else Some request_info
                 in
                 Ocsigen.Response.respond_file
                   ~content_type:
                     (Ocsigen_http.Charset_mime.content_type ~mime_assoc
                        ~charset_assoc fname
                     )
-                  ?if_match:(list_header Ocsigen_http.Header.Name.if_match)
-                  ?if_unmodified_since:
-                    (date_header Ocsigen_http.Header.Name.if_unmodified_since)
-                  ?if_none_match:
-                    (list_header Ocsigen_http.Header.Name.if_none_match)
-                  ?if_modified_since:
-                    (date_header Ocsigen_http.Header.Name.if_modified_since)
-                  ?range:(range_header Ocsigen_http.Header.Name.range)
-                  ?if_range:(range_header Ocsigen_http.Header.Name.if_range)
-                  fname
+                  ?request:conditional_request fname
             | Ocsigen.Local_files.RDir dname ->
                 let hidden e = hide_dotfiles && is_hidden (path @ [e]) in
                 respond_dir ~hidden pathstring dname >>= fun answer ->
@@ -333,7 +299,11 @@ let gen ~usermode ~hide_dotfiles ?cache dir = function
         in
         (* A static page is only read: OPTIONS gets the allowed methods, with
            no content (RFC 9110, section 9.3.7), and other methods 405
-           (section 15.5.6). As an error page, it answers any method. *)
+           (section 15.5.6). As an error page, it answers any method. The
+           method of the request decides, even when an extension changed it
+           (Eliom takes a HEAD request, or a POST it reloads, as a GET), while
+           [respond_file] applies the preconditions and the range for the
+           method that the client sent. *)
         let headers =
           Cohttp.Header.init_with
             Ocsigen_http.Header.Name.(to_string allow)

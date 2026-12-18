@@ -76,8 +76,15 @@ Incompatible changes:
  * Ocsigen.Multipart.post_params takes a function (~on_file) that it calls
    with the name of each uploaded file it creates, so that the caller can
    remove it.
- * Ocsigen.Response.respond_file takes ?if_none_match as the list of the
-   lines of the header field, which may be written on several lines.
+ * Ocsigen.Response.respond_file takes the request (?request) instead of its
+   conditional headers (?if_none_match, ?if_modified_since, ?range,
+   ?if_range), and evaluates them as RFC 9110 says for the method that the
+   client sent, given by the new Ocsigen.Request.original_meth, which
+   Ocsigen.Request.update does not change. With a false If-None-Match, a
+   request other than GET or HEAD gets 412, not 304. CONNECT, OPTIONS and
+   TRACE ignore the conditional headers. A HEAD request that an extension
+   takes as a GET, as Eliom does, still gets the whole file, not a range.
+   An If-Range written on several lines makes the whole file sent.
  * The one-command modes (ocsigenserver DIR, --serve, --reverse-proxy) now
    listen on the loopback interface (127.0.0.1) by default, instead of on all
    the interfaces, and their startup banner shows the address. The new
@@ -574,8 +581,7 @@ Bug fixes:
    ignored, as Apache does.
  * Static files: a false If-Match or If-Unmodified-Since condition is
    answered with 412, as RFC 9110 requires; they were ignored. As the ETag
-   is weak, If-Match only succeeds with "*". Ocsigen.Response.respond_file
-   takes ~if_match and ~if_unmodified_since.
+   is weak, If-Match only succeeds with "*".
  * Staticmod: the conditional headers and Range of the request no longer
    apply to an error page (<static code>): it could be answered with an
    empty 404 instead of a 304, or with a part of it. It no longer carries
