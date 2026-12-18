@@ -70,10 +70,10 @@ answers.
   Error while loading configuration file conf.d/bad.conf (ignored)
   conf.d/bad.conf, line 3, characters 0-7: End of tag expected : 'host'
   $ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 \
-  >   http://127.0.0.1:$PORT1/user/index.html
+  >   "http://127.0.0.1:$PORT1/user/index.html?token=secret"
   500
-  $ grep -o 'ocsigen:ext:userconf: .*' log/errors.log | sed "s/:$PORT1\//:PORT\//"
-  ocsigen:ext:userconf: [ERROR] Syntax error in userconf configuration file for url //127.0.0.1:PORT/user/index.html: user.conf, line 3, characters 0-6: End of tag expected : 'static'
+  $ grep -o 'ocsigen:ext:userconf: .*' log/errors.log
+  ocsigen:ext:userconf: [ERROR] Syntax error in userconf configuration file for path /user/index.html: user.conf, line 3, characters 0-6: End of tag expected : 'static'
   $ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 \
   >   http://127.0.0.1:$PORT1/nouser/index.html
   404
