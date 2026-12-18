@@ -63,6 +63,10 @@
  (deps error-logs/test.exe))
 
 (cram
+ (applies_to http-client)
+ (deps http-client/test.exe revproxy-forwarding/raw.exe))
+
+(cram
  (applies_to loader)
  (deps loader/test.bc loader/dep.cma loader/dep2.cma loader/app.cma))
 
@@ -105,6 +109,10 @@
 (cram
  (applies_to response-framing)
  (deps response-framing/test.exe response-framing/client.exe))
+
+(cram
+ (applies_to revproxy-errors)
+ (deps revproxy-forwarding/raw.exe))
 
 (cram
  (applies_to revproxy-forwarding)

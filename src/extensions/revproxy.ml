@@ -33,13 +33,40 @@ type redirection =
   ; dest : string
   ; pipeline : bool
   ; keephost : bool
+  ; timeout : float option
   }
 (** The table of redirections for each virtual server *)
 
+(* How long the target may take to accept each part of the request, and then
+   to begin its response, in seconds, as the proxy_send_timeout and
+   proxy_read_timeout of nginx. *)
+let default_timeout = 60.
+
+(* No timeout for 0 seconds, as for the timeouts of the server. *)
+let response_timeout seconds = if seconds > 0. then Some seconds else None
+
+(* [seconds_of_string s] is the number of seconds written in decimal in [s],
+   such as 60 or 0.5. *)
+let seconds_of_string s =
+  if String.for_all (function '0' .. '9' | '.' -> true | _ -> false) s
+  then float_of_string_opt s
+  else None
+
 let create_redirection
-    ?(full_url = true) ?(pipeline = true) ?(keephost = false) ~regexp dest =
+    ?(full_url = true)
+    ?(pipeline = true)
+    ?(keephost = false)
+    ?(timeout = default_timeout)
+    ~regexp
+    dest =
   let regexp = Pcre.regexp ("^" ^ regexp ^ "$") in
-  {regexp; dest; full_url; pipeline; keephost}
+  { regexp
+  ; dest
+  ; full_url
+  ; pipeline
+  ; keephost
+  ; timeout = response_timeout timeout
+  }
 
 (* The address of the client, as X-Forwarded-For holds it: an IP address, or
    "unknown" for a client without one (Unix socket). *)
@@ -93,46 +120,6 @@ let tracked body =
   in
   body, fun () -> !failure
 
-(* [call ~client_closed ~headers ~body meth uri] sends the request to the
-   target on a connection of its own, closed once the body of the response is
-   read, the call fails, or [client_closed] resolves: a client that leaves
-   before the end of the response does not read it to the end. This is what
-   [Cohttp_lwt_unix.Client.call] does, except that cohttp-lwt 6 raises again,
-   outside of any promise, any failure of the call: an error while reading
-   the body of the request (one too large, for instance) or writing it to the
-   target stopped the server. The response comes with a function that closes
-   the connection, for a body that is not sent: reading it to the end could
-   take forever. The body then ends with what was already received, so that
-   its stream is closed. *)
-let call ~client_closed ~headers ~body meth uri =
-  let module Net = Cohttp_lwt_unix.Net in
-  let module Connection = Cohttp_lwt_unix.Connection in
-  Net.resolve ~ctx:(Lazy.force Net.default_ctx) uri
-  (* Persistent, as cohttp does, so that a chunked body is sent chunked. *)
-  >>= Connection.connect ~persistent:true
-  >>= fun connection ->
-  Lwt.catch
-    (fun () -> Connection.call connection ~headers ~body meth uri)
-    (fun exn ->
-      Connection.close connection;
-      Lwt.reraise exn
-    )
-  >|= fun ((_, response_body) as response) ->
-  ( match response_body with
-  | `Stream stream ->
-      (* [Lwt.choose] removes its callback from the promise that does not
-         resolve, so that they do not pile up on [client_closed] during a
-         long-lived connection of the client. *)
-      Lwt.on_termination
-        (Lwt.choose [Lwt_stream.closed stream; client_closed])
-        (fun () -> Connection.close connection)
-  | `Empty | `String _ | `Strings _ -> Connection.close connection
-  );
-  ( response
-  , fun () ->
-      Connection.close connection;
-      Cohttp_lwt.Body.drain_body response_body )
-
 (** Generate the pages from the request *)
 let gen dir = function
   | Ocsigen.Extensions.Req_found _ ->
@@ -179,6 +166,13 @@ let gen dir = function
                   )
               in
               let h =
+                (* With "Expect: 100-continue", the target would say when to
+                   send the body, in an interim response that the server
+                   cannot forward. The body is sent at once instead. *)
+                Cohttp.Header.remove h
+                  Ocsigen_http.Header.Name.(to_string expect)
+              in
+              let h =
                 Cohttp.Header.replace h
                   Ocsigen_http.Header.Name.(to_string x_forwarded_proto)
                   (if Ocsigen.Request.ssl request_info then "https" else "http")
@@ -207,9 +201,12 @@ let gen dir = function
                 the step that fails and the library that does it. *)
             Lwt.catch
               (fun () ->
-                call
-                  ~client_closed:(Ocsigen.Request.connection_closed request_info)
-                  ~headers ~body meth target
+                (* A client that leaves before the end of the response does
+                   not read it to the end: the connection to the target is
+                   closed then. *)
+                Ocsigen.Http_client.call
+                  ~interrupted:(Ocsigen.Request.connection_closed request_info)
+                  ?timeout:dir.timeout ~headers ~body meth target
               )
               (fun exn ->
                 match body_failure (), exn with
@@ -221,16 +218,27 @@ let gen dir = function
                       Uri.make ?scheme:(Uri.scheme target)
                         ?host:(Uri.host target) ?port:(Uri.port target) ()
                     in
-                    Logs.err ~src:section (fun fmt ->
-                        fmt "Cannot get a response from %s: %s"
-                          (Uri.to_string server) (Printexc.to_string exn)
-                    );
+                    let status =
+                      match exn with
+                      | Lwt_unix.Timeout ->
+                          Logs.warn ~src:section (fun fmt ->
+                              fmt "Timeout while waiting for %s"
+                                (Uri.to_string server)
+                          );
+                          `Gateway_timeout
+                      | exn ->
+                          Logs.warn ~src:section (fun fmt ->
+                              fmt "Cannot get a response from %s: %s"
+                                (Uri.to_string server) (Printexc.to_string exn)
+                          );
+                          `Bad_gateway
+                    in
                     Lwt.fail
                       (Ocsigen.Extensions.Ocsigen_http_error
-                         (Ocsigen_cookie_map.empty, `Bad_gateway)
+                         (Ocsigen_cookie_map.empty, status)
                       )
               )
-            >|= fun ((response, body), release) ->
+            >|= fun (response, body, release) ->
             Ocsigen.Response.of_cohttp ~release
               (forwarded_response response, body)
           in
@@ -248,6 +256,7 @@ let parse_config config_elem =
   let dest = ref None in
   let pipeline = ref true in
   let keephost = ref false in
+  let timeout = ref default_timeout in
   Ocsigen.Extensions.(
     Configuration.process_element ~in_tag:"host"
       ~other_elements:(fun t _ _ -> raise (Bad_config_tag_for_extension t))
@@ -271,6 +280,15 @@ let parse_config config_elem =
                   | "nopipeline" -> pipeline := false
                   | _ -> ()
                 )
+              ; Configuration.attribute ~name:"timeout" (fun s ->
+                    match seconds_of_string s with
+                    | Some seconds -> timeout := seconds
+                    | None ->
+                        badconfig
+                          "The timeout attribute of <revproxy> must be a \
+                           non-negative number of seconds, not %S"
+                          s
+                )
               ]
             ()
         ]
@@ -288,6 +306,7 @@ let parse_config config_elem =
         ; dest
         ; pipeline
         ; keephost
+        ; timeout = response_timeout !timeout
         }
 
 let () =

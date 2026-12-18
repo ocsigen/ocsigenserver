@@ -57,3 +57,20 @@ A wrong value of an attribute of <cors> is reported with what is expected:
   exit 50
   $ grep -o 'Fatal - .*' out.log
   Fatal - Error in configuration file: The max_age attribute of <cors> must be a non-negative number of seconds, not "0x3c"
+
+Likewise for the timeout of <revproxy>, in seconds:
+
+  $ cat > revproxy.conf <<CONF
+  > <ocsigen><server>
+  > <port>0</port>
+  > <logdir>log</logdir>
+  > <extension findlib-package="ocsigenserver.ext.revproxy"/>
+  > <host hostfilter="*">
+  >   <revproxy suburl="(.*)" dest="http://127.0.0.1/\1" timeout="1min"/>
+  > </host>
+  > </server></ocsigen>
+  > CONF
+  $ ocsigenserver -c revproxy.conf >out.log 2>&1; echo "exit $?"
+  exit 50
+  $ grep -o 'Fatal - .*' out.log
+  Fatal - Error in configuration file: The timeout attribute of <revproxy> must be a non-negative number of seconds, not "1min"

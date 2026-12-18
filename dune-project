@@ -22,7 +22,7 @@
   conf-zlib
   conf-zstd
   (conf-libev (<> :os win32))
-  (cohttp-lwt-unix (>= 6.0))
+  (cohttp-lwt-unix (>= 6.1.0))
   conduit-lwt-unix
   http
   cryptokit

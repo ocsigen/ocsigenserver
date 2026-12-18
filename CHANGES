@@ -166,6 +166,7 @@ Incompatible changes:
    browsers refuse it from a site served over HTTP: such a site must not ask
    for secure cookies, for example with <securecookies value="true"/> or the
    secure scopes of Eliom.
+ * Ocsigen Server requires cohttp-lwt-unix 6.1.0 or later.
 
 New features:
  * Security: the server now bounds how long it waits for its clients, so that
@@ -248,8 +249,20 @@ New features:
  * OCaml API: Ocsigen_http.Header.Date.parse reads the three formats of HTTP
    dates.
  * Authbasic: <plain> accepts its attributes login and password in any order.
+ * OCaml API: Ocsigen.Http_client.call sends a request to another server on a
+   connection of its own, as Cohttp_lwt_unix.Client.call does, but a failure
+   only rejects its promise. It also takes a ctx argument, and a timeout for
+   sending the request and for the head of the response.
 
 Bug fixes:
+ * A request that an application or an extension sends with
+   Cohttp_lwt_unix.Client (call, get, post...), and that fails, no longer stops
+   the server: a target that answers with something other than HTTP, a
+   connection closed while the request is sent, or a request body that cannot
+   be read. cohttp raised the error again outside of any promise
+   (cohttp#1153). The server now makes these functions send their requests
+   with Ocsigen.Http_client.call, when they are called without a ctx argument.
+   An application that needs one should call Ocsigen.Http_client.call.
  * In syslog mode, reopening the logs (the reopen_logs order of a log
    rotation) no longer opens a new socket to syslog each time, which leaked
    one file descriptor per rotation.
@@ -335,6 +348,26 @@ Bug fixes:
      a 502.
    - the connection to the target is closed when the client leaves before
      the end of the response. It stayed open.
+   - a target that resets its connection before its response, as a server
+     that crashes, gives a 502. The request waited for ever, keeping its
+     connection, and the one to the target: enough of them made the server
+     refuse all connections. The same applies to the requests of
+     applications, sent with Cohttp_lwt_unix.Client without a ctx.
+   - a target that gives no response is logged as a warning, not as an
+     error: the server itself works.
+   - a target that accepts a request but does not answer, or stops reading
+     it, no longer holds it for ever, with the connection of the client and
+     the one to the target. The new attribute timeout of <revproxy> (?timeout
+     of Revproxy.create_redirection), 60 seconds by default, bounds each
+     write of the request, and then the wait for the head of the response.
+     The client then gets a 504 Gateway Timeout.
+   - the Expect header of the request is no longer forwarded, and the
+     interim responses of the target (1xx, such as 100 Continue or 103 Early
+     Hints) are skipped. The client got the 100 Continue of the target as the
+     final response, and lost the real one, when it sent
+     "Expect: 100-continue", as curl does for a large body. The interim
+     responses are skipped for the requests of applications too, sent with
+     Cohttp_lwt_unix.Client without a ctx.
  * An existing file at the command pipe path is now used only if it is a named
    pipe that belongs to the user running the server. Anything else is refused,
    with an error in the logs, and the server runs without a command pipe; until

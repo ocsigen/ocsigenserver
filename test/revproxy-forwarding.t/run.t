@@ -159,6 +159,21 @@ with its timeout):
   
   body ended by the connection
 
+The interim responses of the target (1xx), here 100 Continue and 103 Early
+Hints, are not forwarded: the client gets the final one. The proxy sends the
+body of the request at once, without the "Expect: 100-continue" of the
+client, which asks to wait for the target to accept it:
+
+  $ curl -si --max-time 10 -H "Expect: 100-continue" --expect100-timeout 0.1 \
+  >   --data abc http://127.0.0.1:$PORT7/interim \
+  >   | tr -d '\r' | grep -iv '^date:'
+  HTTP/1.1 200 OK
+  content-length: 10
+  server: Ocsigen
+  connection: keep-alive
+  
+  expect: -
+
 A target that closes its connection after a body of known length does not
 make the proxy close the connection to the client:
 
