@@ -37,10 +37,13 @@ seconds, never less than its timeout.
   a client reading 1 byte every 2 ticks, minimum rate 500 B/s: expired after 4 ticks, in Request
   a write stalled, timeout 0, minimum rate 500 B/s: not expired after 100 ticks
   
+  Last response
+  a read stalled: not expired after 10 ticks
+  a write stalled: expired after 4 ticks, in Last_response
+  
   Closing after a response
-  the pending read failed with Timed_out, expired: false, on_expiry called: false, phase: Closing
-  a new read failed with Timed_out, a write returned 16
-  never ended: expired after 4 ticks, in Closing
+  the pending read returned 16, a new read returned 16
+  a client sending its body for ever: expired after 4 ticks, in Closing
   
   After the expiry
   expired: true

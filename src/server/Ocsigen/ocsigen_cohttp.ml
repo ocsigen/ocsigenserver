@@ -483,6 +483,10 @@ let handler
         ( res
         , fun ic oc ->
             Lwt.wakeup start_writing ();
+            (* cohttp drops the rest of the body of the request meanwhile, which
+               the client may not send: it must not cut the response. *)
+            if not keep_alive
+            then Connection_guard.set_phase guard Connection_guard.Last_response;
             write_body ic oc >>= fun () ->
             if keep_alive
             then (
@@ -490,12 +494,11 @@ let handler
               Lwt.return_unit
             )
             else (
-              Connection_guard.close guard;
-              (* cohttp would read the next request, which may already be in
-                  its buffer, out of reach of the guard: no request is served
-                  after this one (RFC 9112, section 9.6). [Timed_out] ends the
-                  connection quietly (see [serve_guarded]). *)
-              Lwt.fail Connection_guard.Timed_out
+              (* cohttp serves no request after this one (RFC 9112, section
+                 9.6). It may still read and drop the rest of the body of this
+                 one, within the bounds of the closing phase. *)
+              Connection_guard.set_phase guard Connection_guard.Closing;
+              Lwt.return_unit
             )
         )
     )
@@ -590,7 +593,8 @@ let on_expiry ~fd ~client phase =
         ( match phase with
         | Connection_guard.Handshake -> "during the TLS handshake"
         | Connection_guard.Headers -> "while sending the headers of a request"
-        | Connection_guard.Idle | Connection_guard.Request ->
+        | Connection_guard.Idle | Connection_guard.Request
+        | Connection_guard.Last_response ->
             "while sending a request or reading a response"
         | Connection_guard.Closing -> "while the connection was ending"
         )
@@ -626,7 +630,13 @@ let end_connection ~guard oc ~finish =
   if Connection_guard.expired guard
   then Lwt.return_unit
   else (
-    Connection_guard.set_phase guard Connection_guard.Closing;
+    (* After a response that closes the connection, the closing phase has
+       already started: its bounds are not reset. *)
+    ( match Connection_guard.phase guard with
+    | Connection_guard.Closing -> ()
+    | Handshake | Headers | Idle | Request | Last_response ->
+        Connection_guard.set_phase guard Connection_guard.Closing
+    );
     Lwt.catch
       (fun () -> Lwt_io.flush oc >>= fun () -> Connection_guard.run guard finish)
       (function

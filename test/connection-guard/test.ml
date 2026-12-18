@@ -12,6 +12,7 @@ let phase_name = function
   | G.Headers -> "Headers"
   | G.Idle -> "Idle"
   | G.Request -> "Request"
+  | G.Last_response -> "Last_response"
   | G.Closing -> "Closing"
 
 (* A guard that records the phase it expired in. *)
@@ -204,19 +205,30 @@ let () =
   run_until_expiry g ~each:(fun i -> if i = 1 then ignore (pending_write t))
 
 let () =
+  section "Last response";
+  (* The client may wait for the response before it sends the rest of the
+     body. *)
+  print_string "a read stalled: ";
+  let ((t, _) as g) = guard G.Last_response in
+  run_until_expiry ~max:10 g ~each:(fun i ->
+      if i = 1 then ignore (pending_read t)
+  );
+  print_string "a write stalled: ";
+  let ((t, _) as g) = guard G.Last_response in
+  run_until_expiry g ~each:(fun i -> if i = 1 then ignore (pending_write t))
+
+let () =
   section "Closing after a response";
-  let ((t, expired_in) as g) = guard G.Request in
-  let read, _ = pending_read t in
-  G.close t;
-  Printf.printf
-    "the pending read %s, expired: %b, on_expiry called: %b, phase: %s\n"
-    (outcome read) (G.expired t) (!expired_in <> None)
-    (phase_name (G.phase t));
-  Printf.printf "a new read %s, a write %s\n"
-    (outcome (fst (pending_read t)))
-    (outcome (G.write t (fun _ _ _ -> Lwt.return 16) buffer 0 16));
-  print_string "never ended: ";
-  run_until_expiry g
+  (* The rest of the body of the request is still read, but no longer than the
+     timeout in total. *)
+  let ((t, _) as g) = guard G.Request in
+  let read, wake = pending_read t in
+  G.set_phase t G.Closing;
+  Lwt.wakeup wake 16;
+  Printf.printf "the pending read %s, a new read %s\n" (outcome read)
+    (outcome (G.read t (fun _ _ _ -> Lwt.return 16) buffer 0 16));
+  print_string "a client sending its body for ever: ";
+  run_until_expiry g ~each:(fun _ -> complete_read t 16)
 
 let () =
   section "After the expiry";
