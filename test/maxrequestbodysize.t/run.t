@@ -32,6 +32,21 @@ beyond the limit:
   $ post -H 'Transfer-Encoding: chunked' --data-binary @small http://x/
   500 bytes (200)
 
+The 413 closes the connection, so that it is sent at once, while the server
+drops the rest of the body: at 20 kB/s, the client would need 50 seconds to
+send all of it.
+
+  $ head -c 1000000 /dev/zero | tr '\0' a > huge
+  $ slow_post () {
+  >   curl --unix-socket local.sock -s -H 'Expect:' --limit-rate 20k \
+  >     --max-time 10 -w ' (%{http_code}), Connection: %header{connection}\n' \
+  >     "$@"
+  > }
+  $ slow_post --data-binary @huge http://x/
+  Error: Request Entity Too Large (413), Connection: close
+  $ slow_post -H 'Transfer-Encoding: chunked' --data-binary @huge http://x/
+  Error: Request Entity Too Large (413), Connection: close
+
 The limit also applies to the POST parameters, urlencoded or multipart:
 
   $ post --data-urlencode x@small http://x/params
@@ -46,6 +61,6 @@ The limit also applies to the POST parameters, urlencoded or multipart:
 The server logs each refusal, with the options involved:
 
   $ grep -c 'Request body too large (see the <maxrequestbodysize> and <maxuploadfilesize> configuration options)' server.log
-  4
+  6
   $ grep -c 'Error while handling request' server.log || true
   0

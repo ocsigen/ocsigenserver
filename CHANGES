@@ -191,6 +191,12 @@ New features:
    without the start of a request, or with a TLS handshake not finished), as
    nginx does. Clients can no longer keep others from connecting with
    connections they do not use.
+ * Security: a response to a request whose body cannot be read (413 for a
+   body over <maxrequestbodysize>, 400 for a body cut short) now closes the
+   connection, and is sent without waiting for the rest of the body. The
+   server reads and drops the rest for at most <timeout> seconds. It used to
+   read the whole body before refusing it, so that a client could make it
+   wait for a large or slow upload.
  * New <maxconnectionsperaddress> option (~max_connections_per_address): the
    maximum number of simultaneous connections from a single client address
    (an IPv6 address counts for its /64 network). No limit by default.
