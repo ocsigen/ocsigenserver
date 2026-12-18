@@ -369,11 +369,11 @@ check_binary ocamlc "See: http://www.ocaml.org/"
 check_ocamlversion () {
 
   echo -n "Checking for OCaml version... "
-  version=`ocamlc -version`
-  echo $version
-  n1=`echo $version | sed 's/^\([0-9][0-9]*\)\..*$/\1/'`
-  n2=`echo $version | sed 's/^[0-9][0-9]*\.\([0-9][0-9]*\)\..*$/\1/'`
-  # n3=`echo $version | sed 's/^[0-9][0-9]*\.[0-9][0-9]*\.\([0-9][0-9]*\)\..*$/\1/'`
+  ocaml_version=`ocamlc -version`
+  echo $ocaml_version
+  n1=`echo $ocaml_version | sed 's/^\([0-9][0-9]*\)\..*$/\1/'`
+  n2=`echo $ocaml_version | sed 's/^[0-9][0-9]*\.\([0-9][0-9]*\)\..*$/\1/'`
+  # n3=`echo $ocaml_version | sed 's/^[0-9][0-9]*\.[0-9][0-9]*\.\([0-9][0-9]*\)\..*$/\1/'`
   if [ $n1 -lt 4 ] || { [ $n1 -eq 4 ] && [ $n2 -lt 14 ]; }; then
       echo;
       echo "OCaml >= 4.14 is required. Aborting.";
