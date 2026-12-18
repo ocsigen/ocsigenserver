@@ -110,6 +110,12 @@ val set_maxrequestbodysize : int64 option -> unit
 
 val set_maxrequestbodysizeinmemory : int -> unit
 
+val set_maxrequestbodyparams : int option -> unit
+(** [set_maxrequestbodyparams n] sets the maximum number of parameters of a
+    request body, fields and files together; [None] for no limit. See
+    [<maxrequestbodyparams>] in the configuration file. Raises
+    [Invalid_argument] if [n] is negative. *)
+
 val set_default_charset : string option -> unit
 (** [set_default_charset c] sets the charset of the hosts that give none
     themselves. [None] is no charset: the text responses then have none. *)
@@ -182,6 +188,10 @@ val get_max_connections_per_address : unit -> int
 val get_filebuffersize : unit -> int
 val get_maxrequestbodysize : unit -> int64 option
 val get_maxrequestbodysizeinmemory : unit -> int
+
+val get_maxrequestbodyparams : unit -> int option
+(** The maximum number of parameters of a request body, [Some 1000] unless
+    {!set_maxrequestbodyparams} changed it. *)
 
 val get_default_charset : unit -> string option
 (** [get_default_charset ()] is the charset of the hosts that give none

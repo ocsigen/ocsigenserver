@@ -5,12 +5,14 @@
      [<maxrequestbodysizeinmemory>];
    - the wiring of each of these tags to its [Ocsigen.Config] setter, which is
      what a missing tag branch would break;
+   - the default, the values accepted and refused, and the wiring of
+     [<maxrequestbodyparams>];
    - the defaults and the wiring of the connection tags [<keepalivetimeout>],
      [<mindatarate>] and [<maxconnectionsperaddress>];
    - the default and the wiring of [<commandpipe>] and [<logdir>];
    - the log levels set by [<loglevel>] and by the [logs:] command;
    - the warnings for the tags that are accepted but have no effect;
-   - the check of the sizes given through the API;
+   - the check of the sizes and limits given through the API;
    - the default ports, which skip the Unix-domain sockets given port 0. *)
 
 let show_int n = if n = max_int then "max_int" else string_of_int n
@@ -72,6 +74,25 @@ let () =
   show_tag "maxuploadfilesize" "3MB" upload_size;
   show_tag "maxrequestbodysizeinmemory" "1MB" in_memory;
   show_tag "maxrequestbodysizeinmemory" "infinity" in_memory
+
+(* [<maxrequestbodyparams>] is a number of parameters or "infinity". Anything
+   else is refused, and the setting stays as it was. *)
+let () =
+  let params () =
+    Option.fold ~none:"None" ~some:string_of_int
+      (Ocsigen.Config.get_maxrequestbodyparams ())
+  in
+  print_newline ();
+  Printf.printf "default request body parameters -> %s\n" (params ());
+  List.iter
+    (fun value ->
+      match show_tag "maxrequestbodyparams" value params with
+      | () -> ()
+      | exception Ocsigen.Config.Config_file_error msg ->
+          Printf.printf "<maxrequestbodyparams>%s -> Config_file_error: %s\n"
+            value msg
+    )
+    ["200"; " 0 "; "infinity"; "-1"; "1k"; "1.5"; ""]
 
 (* The connection tags: their defaults, then their wiring. *)
 let () =
@@ -210,7 +231,7 @@ let () =
 (* The sizes given through the API are checked as in the configuration file:
    a negative one would make every request body fail. *)
 let () =
-  print_endline "\nnegative sizes from the API:";
+  print_endline "\nnegative limits from the API:";
   let show name set =
     match set () with
     | () -> Printf.printf "%s -> accepted\n" name
@@ -222,6 +243,9 @@ let () =
   );
   show "set_maxuploadfilesize (Some (-1L))" (fun () ->
       Ocsigen.Config.set_maxuploadfilesize (Some (-1L))
+  );
+  show "set_maxrequestbodyparams (Some (-1))" (fun () ->
+      Ocsigen.Config.set_maxrequestbodyparams (Some (-1))
   );
   show "Server.host ~maxuploadfilesize:(Some (-1L))" (fun () ->
       ignore

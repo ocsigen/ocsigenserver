@@ -843,6 +843,7 @@ let start
     ?filebuffersize
     ?maxrequestbodysize
     ?maxrequestbodysizeinmemory
+    ?maxrequestbodyparams
     ?bindir
     ?extdir
     ?command_pipe
@@ -875,6 +876,7 @@ let start
   Option.iter Config.set_filebuffersize filebuffersize;
   Option.iter Config.set_maxrequestbodysize maxrequestbodysize;
   Option.iter Config.set_maxrequestbodysizeinmemory maxrequestbodysizeinmemory;
+  Option.iter Config.set_maxrequestbodyparams maxrequestbodyparams;
   Option.iter Config.set_default_charset default_charset;
   Option.iter Config.set_bindir bindir;
   Option.iter Config.set_extdir extdir;

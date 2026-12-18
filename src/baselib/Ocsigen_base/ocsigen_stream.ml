@@ -188,11 +188,12 @@ let rec skip s k =
         Lwt.return (Cont (String.sub s k (len - k), f))
       else enlarge_stream (Cont ("", f)) >>= fun s -> skip s (Int64.sub k len64)
 
-let substream delim s =
+let substream delim =
   let ldelim = String.length delim in
   if ldelim = 0
-  then Lwt.fail (Stream_error "Empty delimiter")
+  then fun _ -> Lwt.fail (Stream_error "Empty delimiter")
   else
+    (* Compiled once for all the streams cut by this partial application. *)
     let rdelim = Re.Pcre.(regexp (quote delim)) in
     let rec aux = function
       | Finished _ -> Lwt.fail Stream_too_small
@@ -223,7 +224,7 @@ let substream delim s =
               )
         )
     in
-    aux s
+    aux
 
 (*****************************************************************************)
 

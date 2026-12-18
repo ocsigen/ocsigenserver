@@ -58,6 +58,13 @@ exception Truncated_body
     body whose length was announced with Content-Length. The server answers
     such a request with 400 (Bad Request). *)
 
+exception Too_many_parameters
+(** Reading the parameters of a request ({!post_params}, {!files}) fails with
+    [Too_many_parameters] when its body has more parameters than
+    {!Config.get_maxrequestbodyparams}, fields and files together. The server
+    answers such a request with 413 (Content Too Large). It is
+    {!Multipart.Too_many_parameters}. *)
+
 val body : t -> Cohttp_lwt.Body.t
 val address : t -> Config.Socket_type.t
 val host : t -> string option

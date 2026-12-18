@@ -23,6 +23,7 @@ the values they had before the first reading.
   <maxrequestbodysize>: 8000000, after the error 8000000, then 1000000, after the error 1000000, without it 8000000
   <maxrequestbodysizeinmemory>: 1048576, after the error 1048576, then 1000, after the error 1000, without it 1048576
   <maxuploadfilesize>: 2000000, after the error 2000000, then 1000, after the error 1000, without it 2000000
+  <maxrequestbodyparams>: 1000, after the error 1000, then 10, after the error 10, without it 1000
   <commandpipe>: none, after the error none, then local.cmd, after the error local.cmd, without it none
   <shutdowntimeout>: 10., after the error 10., then 1., after the error 1., without it 10.
   <debugmode>: false, after the error false, then true, after the error true, without it false

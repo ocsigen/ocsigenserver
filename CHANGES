@@ -166,6 +166,10 @@ Incompatible changes:
    browsers refuse it from a site served over HTTP: such a site must not ask
    for secure cookies, for example with <securecookies value="true"/> or the
    secure scopes of Eliom.
+ * A request body with more than 1000 parameters (the fields and files of a
+   multipart/form-data body, or the parameters of an urlencoded one) is now
+   refused with 413 (see <maxrequestbodyparams> in "New features"). Raise
+   <maxrequestbodyparams> if legitimate forms have more.
 
 New features:
  * Security: the server now bounds how long it waits for its clients, so that
@@ -205,6 +209,13 @@ New features:
  * The default maximum size of a request body kept in memory is raised from
    8192 bytes to 1 MiB, so that urlencoded POST requests larger than 8 kB,
    such as Eliom RPCs with large parameters, no longer fail.
+ * Security: new <maxrequestbodyparams> option (~maxrequestbodyparams of
+   Ocsigen.Server.start), 1000 by default: the maximum number of parameters
+   of a request body, the fields and files of a multipart/form-data body
+   together, or the parameters of an application/x-www-form-urlencoded one.
+   A body with more is refused with 413. A POST of a few megabytes of tiny
+   parameters kept the server busy for a second or more, and each file part
+   created a temporary file.
  * New <loglevel source="name" level="debug"/> configuration option: sets the
    level of a log source by its name, e.g. a debug trace of one extension or
    application only, or a source of a library linked with the server, which
@@ -521,6 +532,10 @@ Bug fixes:
    without quotes.
  * When closing an uploaded file fails, the server no longer closes it a
    second time, which could close another file, and reports the first error.
+ * Security: decoding a multipart body no longer takes a time quadratic in its
+   number of parts. A POST of a few megabytes of small fields could keep the
+   server busy for minutes. Each part also costs less, as the search for the
+   boundary is no longer compiled again for each part.
  * A configuration file that is not well-formed XML is reported again, with
    the name of the file and the position of the error, and the server exits
    with code 50, as for the other errors in the file. Since xml-light 2.5,
