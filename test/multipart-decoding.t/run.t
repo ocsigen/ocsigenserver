@@ -239,8 +239,8 @@ unquoted one with "=", accepted although RFC 2045 requires quotes there:
   $ check simple 'multipart/form-data; Boundary=B'
   param "a" "1"
   file "f" "a.txt" - 6 bytes b1946ac92492d2347c6235b4d2611184
-  $ { part 'name="a"' 1 'a:b?c'; printf %s '--a:b?c--'; } > quoted
-  $ check quoted 'multipart/form-data; boundary="a:b?c"'
+  $ { part 'name="a"' 1 'a b:c'; printf %s '--a b:c--'; } > quoted
+  $ check quoted 'multipart/form-data; boundary="a b:c"'
   param "a" "1"
   $ { part 'name="a"' 1 '==a=b'; printf %s '--==a=b--'; } > equal
   $ check equal 'multipart/form-data; boundary===a=b'

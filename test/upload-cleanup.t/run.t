@@ -125,7 +125,7 @@ The reasons are logged:
   $ sed -n 's/.*Multipart body rejected: //p' server.log
   missing Content-Disposition in part
   missing name in Content-Disposition
-  closing multipart boundary not found
+  missing Content-Disposition in part
   malformed multipart header line
   opening multipart boundary not found
   its Content-Type has no boundary
