@@ -1,14 +1,5 @@
 val section : Logs.src
 
-val scan_multipart_body_from_stream :
-     ?max_size:Int64.t
-  -> boundary:string
-  -> create:((string * string) list -> 'a)
-  -> add:('a -> string -> unit Lwt.t)
-  -> stop:(int64 -> 'a -> 'b Lwt.t)
-  -> string Ocsigen_base.Ocsigen_stream.stream
-  -> unit Lwt.t
-
 type content_type = (string * string) * (string * string) list
 
 type file_info =
