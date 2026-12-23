@@ -188,7 +188,7 @@ v}
 
 The port on which the server is listening. You can have several [<port>]lines if you want to listen on several ports.
 
-[<port>] has one optional attribute called [protocol]. Its value may be either  [HTTP] (default) or [HTTPS] if you want to use HTTPS on that port. The default port is 80 for HTTP, and 443 for HTTPS.
+[<port>] has one optional attribute called [protocol]. Its value may be either  [HTTP] (default) or [HTTPS] if you want to use HTTPS on that port. The default port is 80 for HTTP, and 443 for HTTPS. Over HTTPS, the server speaks HTTP/2 with the clients that offer it, as browsers do, and HTTP/1.1 with the others.
 
 You can make the server bind on a specific address:
 
@@ -577,7 +577,8 @@ depends on what the connection is waiting for:
 
 A connection that exceeds these bounds is closed without an answer, and this is
 logged at the [info] level with the address of the client, unless the client
-had sent nothing of a request. A value of [0] disables the timeout, and
+had sent nothing of a request. Over HTTP/2, only the request that is too slow
+is ended, if its headers had arrived. A value of [0] disables the timeout, and
 the minimum rate of [<mindatarate>] with it. When the configuration is reloaded,
 a new value applies to the connections opened from then on.
 

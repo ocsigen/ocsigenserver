@@ -186,6 +186,9 @@ Incompatible changes:
    secure scopes of Eliom.
 
 New features:
+ * HTTP/2: the server speaks it over TLS with the clients that offer it, and
+   without TLS with those that start with it. Requests over HTTP/2 have the
+   version HTTP/2.0 (Ocsigen.Request.version, <protocol>, access log).
  * Security: the server now bounds how long it waits for its clients, so that
    slow clients, or clients pretending to be slow, can no longer hold its
    connections for ever ("Slowloris", "R-U-Dead-Yet" and "Slow Read" attacks):

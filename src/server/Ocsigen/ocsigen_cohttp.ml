@@ -274,13 +274,16 @@ let send
   in
   let headers =
     let headers = Http.Response.headers res in
-    (* The connection is kept alive if both the request and the response
-       allow it, and the response says whether it is. *)
-    if
-      keep_alive_requested
-      && allows_keep_alive (Http.Response.version res) headers
-    then Http.Header.add_unless_exists headers "connection" "keep-alive"
-    else Http.Header.replace headers "connection" "close"
+    match http_request.protocol with
+    | `Http2 -> headers
+    | `Http1 ->
+        (* The connection is kept alive if both the request and the response
+           allow it, and the response says whether it is. *)
+        if
+          keep_alive_requested
+          && allows_keep_alive (Http.Response.version res) headers
+        then Http.Header.add_unless_exists headers "connection" "keep-alive"
+        else Http.Header.replace headers "connection" "close"
   in
   let body =
     match Response.Body.to_string_opt (Response.body response) with
@@ -333,7 +336,7 @@ let client_conn_of_peer = function
 
 let handler ~ssl ~address ~port ~connector (http_request : Http_server.request)
     =
-  (* Resolved once the client leaves, and at
+  (* Resolved once the client leaves, or resets the request over HTTP/2, and at
      the latest when the response is over: no callback stays on a promise of the
      connection, on which they would pile up. Lazy, since httpd reads ahead to
      see the client leave, which has a cost. *)
@@ -606,8 +609,11 @@ let tls_context (crt, key, password) =
   );
   Option.iter (Ssl.set_password_callback ctx) password;
   Ssl.use_certificate ctx crt key;
+  (* HTTP/2 if the client offers it. *)
   Ssl.set_context_alpn_select_callback ctx (fun offered ->
-      List.find_opt (fun protocol -> List.mem protocol offered) ["http/1.1"]
+      List.find_opt
+        (fun protocol -> List.mem protocol offered)
+        ["h2"; "http/1.1"]
   );
   ctx
 
@@ -805,7 +811,10 @@ let httpd_config () =
   ; min_data_rate = max 0 (Config.get_min_data_rate ())
   ; (* Looking up a header takes a time proportional to their number. *)
     max_headers = 64 * 1024
-  ; protocols = [`Http1]
+  ; (* The memory that the unread bodies of a connection can take over HTTP/2:
+       <maxconnected> is 10000 by default. *)
+    stream_window = 256 * 1024
+  ; connection_window = 1024 * 1024
   }
 
 (* Called for each new connection, before its TLS handshake. *)

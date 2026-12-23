@@ -121,7 +121,8 @@ val tries : t -> int
 val incr_tries : t -> unit
 
 val connection_closed : t -> unit Lwt.t
-(** Resolved once the client has left, or closed its sending side, and at the
-    latest once its response has been sent. *)
+(** Resolved once the client has left, or closed its sending side, or, over
+    HTTP/2, reset the request, and at the latest once its response has been
+    sent. *)
 
 val timeofday : t -> float

@@ -35,7 +35,7 @@ Atomic conditions:
 - [<ssl/>]: true if the request was received by HTTPS. (new in 1.2)
 - [<header name="..." regexp="..." />]: true if the header of the request has a [name] field that matches [regexp].
 - [<method value="..." />]: true if the HTTP method ([GET], [POST], etc) of the request is [value].
-- [<protocol value="..." />]: [value] can be [HTTP/1.0] or [HTTP/1.1]; true if the protocol specified in the request is [value].
+- [<protocol value="..." />]: [value] can be [HTTP/1.0], [HTTP/1.1] or [HTTP/2.0]; true if the protocol specified in the request is [value].
 - [<path regexp="..." />]: true if the part of the path concerning the site matches [regexp].
 
 Combining conditions (all their children must be conditions):
