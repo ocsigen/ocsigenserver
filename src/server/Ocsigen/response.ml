@@ -107,6 +107,26 @@ let etag_matches ~equal values etag =
   | `Any -> true
   | `Tags tags -> List.exists (equal etag) tags
 
+(* The [length] bytes of the file from [first] on, or [None] if it has become
+   shorter. *)
+let read_part fname ~first ~length =
+  let* fd = Lwt_unix.openfile fname [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+  Lwt.finalize
+    (fun () ->
+      let buf = Bytes.create length in
+      let rec read pos =
+        if pos = length
+        then Lwt.return_some (Bytes.unsafe_to_string buf)
+        else
+          let* n =
+            Lwt_unix.pread fd buf ~file_offset:(first + pos) pos (length - pos)
+          in
+          if n = 0 then Lwt.return_none else read (pos + n)
+      in
+      read 0
+    )
+    (fun () -> Lwt_unix.close fd)
+
 (* Parse a single byte-range request against the total [size] (RFC 9110 14).
    Returns the inclusive bounds [`Range (first, last)], [`Full] when there is no
    usable single range (absent, malformed or multi-range), or [`Unsatisfiable]. *)
@@ -255,58 +275,72 @@ let respond_file
                           (Printf.sprintf "bytes %d-%d/%d" first last size) )
               in
               let count = 16384 in
-              let* ic =
-                Lwt_io.open_file ~buffer:(Lwt_bytes.create count)
-                  ~mode:Lwt_io.input fname
-              in
-              let encoding = Http.Transfer.Fixed (Int64.of_int length) in
-              let close () =
-                Lwt.catch
-                  (fun () -> Lwt_io.close ic)
-                  (fun e ->
-                    Logs.warn (fun f ->
-                        f "Closing channel failed: %s" (Printexc.to_string e)
-                    );
-                    Lwt.return_unit
-                  )
-              in
-              let stream write =
-                let send () =
-                  let* () =
-                    if first = 0
-                    then Lwt.return_unit
-                    else Lwt_io.set_position ic (Int64.of_int first)
-                  in
-                  let remaining = ref length in
-                  let rec cat_loop () =
-                    if !remaining <= 0
-                    then Lwt.return_unit
-                    else
-                      let* buf = Lwt_io.read ~count:(min count !remaining) ic in
-                      if String.equal buf ""
-                      then Lwt.return_unit
-                      else (
-                        remaining := !remaining - String.length buf;
-                        let* () = write buf in
-                        cat_loop ()
-                      )
-                  in
-                  cat_loop ()
+              let stream_part () =
+                let* ic =
+                  Lwt_io.open_file ~buffer:(Lwt_bytes.create count)
+                    ~mode:Lwt_io.input fname
                 in
-                let* () =
-                  Lwt.catch send (fun exn ->
-                      Logs.warn (fun m ->
-                          m "Error resolving file %s (%s)" fname
-                            (Printexc.to_string exn)
+                let encoding = Http.Transfer.Fixed (Int64.of_int length) in
+                let close () =
+                  Lwt.catch
+                    (fun () -> Lwt_io.close ic)
+                    (fun e ->
+                      Logs.warn (fun f ->
+                          f "Closing channel failed: %s" (Printexc.to_string e)
                       );
                       Lwt.return_unit
-                  )
+                    )
                 in
-                close ()
+                let stream write =
+                  let send () =
+                    let* () =
+                      if first = 0
+                      then Lwt.return_unit
+                      else Lwt_io.set_position ic (Int64.of_int first)
+                    in
+                    let remaining = ref length in
+                    let rec cat_loop () =
+                      if !remaining <= 0
+                      then Lwt.return_unit
+                      else
+                        let* buf =
+                          Lwt_io.read ~count:(min count !remaining) ic
+                        in
+                        if String.equal buf ""
+                        then Lwt.return_unit
+                        else (
+                          remaining := !remaining - String.length buf;
+                          let* () = write buf in
+                          cat_loop ()
+                        )
+                    in
+                    cat_loop ()
+                  in
+                  let* () =
+                    Lwt.catch send (fun exn ->
+                        Logs.warn (fun m ->
+                            m "Error resolving file %s (%s)" fname
+                              (Printexc.to_string exn)
+                        );
+                        Lwt.return_unit
+                    )
+                  in
+                  close ()
+                in
+                (* Without its body, as for HEAD, the response still closes the
+                    file. *)
+                Lwt.return (Body.make ~release:close encoding stream)
               in
-              (* Without its body, as for HEAD, the response still closes the
-                  file. *)
-              let body = Body.make ~release:close encoding stream in
+              let* body =
+                if length > count
+                then stream_part ()
+                else
+                  (* Cheaper than a stream. *)
+                  let* part = read_part fname ~first ~length in
+                  match part with
+                  | Some part -> Lwt.return (Body.of_string part)
+                  | None -> stream_part ()
+              in
               let mime_type =
                 match content_type with
                 | Some content_type -> content_type
