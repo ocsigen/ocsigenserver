@@ -10,6 +10,7 @@
  (libraries
   xml-light
   cohttp-lwt-unix
+  navette-kit
   lwt_ssl
   ssl
   http
