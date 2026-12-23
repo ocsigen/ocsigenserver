@@ -96,9 +96,7 @@ let respond_not_found ?uri () =
   respond_string ~status:`Not_found ~body ()
 
 (* Weak entity-tag built from the file's modification time and size. *)
-let weak_etag ~mtime ~size =
-  Ocsigen_http.Header.Entity_tag.make ~weak:true
-    (Printf.sprintf "%x-%x" mtime size)
+let weak_etag ~mtime ~size = Printf.sprintf "W/\"%x-%x\"" mtime size
 
 (* The [length] bytes of the file from [first] on, or [None] if it has become
    shorter. *)
@@ -147,9 +145,7 @@ let respond_file
             8.8). *)
         let add_validators h =
           Http.Header.add
-            (Http.Header.add h "etag"
-               (Ocsigen_http.Header.Entity_tag.to_string etag)
-            )
+            (Http.Header.add h "etag" etag)
             "last-modified" last_modified
         in
         let headers = Option.value headers ~default:(Http.Header.init ()) in
@@ -171,7 +167,6 @@ let respond_file
                )
               )
           @ option "range" range @ option "if-range" if_range
-        and etag = Ocsigen_http.Header.Entity_tag.to_string etag
         and mtime = Float.trunc s.Unix.st_mtime in
         match
           Navette_kit.Conditional.check ~etag ~last_modified:mtime `GET

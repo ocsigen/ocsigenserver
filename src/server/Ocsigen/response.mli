@@ -92,7 +92,7 @@ val respond_file :
     (with the weak comparison) or [If-Modified-Since] (ignored if its date is
     in the future) is false, the response is [304 Not Modified] with an empty
     body. [if_match] and [if_none_match] are given as the lines of the header
-    field (see {!Ocsigen_http.Header.Entity_tag.parse_list}). Pass the
+    field. Pass the
     conditional headers only for a GET or HEAD request whose response is a
     success: for other methods, a false [If-None-Match] calls for 412 rather
     than 304, and the preconditions do not apply to an error page (RFC 9110
