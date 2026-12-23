@@ -27,3 +27,18 @@ build: [
   ["dune" "build" "-p" name "-j" jobs]
 ]
 install:[make "install.files"]
+# Until navette is released. To remove before releasing Ocsigen Server.
+pin-depends: [
+  ["navette-kit.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+  ["navette-wire.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+  ["httpc.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+  ["httpd.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+  ["navette-lwt.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+  ["navette-lwt-ssl.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#09d1d66b9edbb2986db6acaa01da1de6bb7b7a73"]
+]

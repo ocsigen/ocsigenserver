@@ -25,12 +25,15 @@
   (cohttp-lwt-unix (>= 6.0))
   conduit-lwt-unix
   http
+  httpc
   cryptokit
   (ipaddr (>= 2.1))
   (lwt (>= 6.1.0))
   lwt_react
   lwt_ssl
   magic-mime
+  navette-kit
+  navette-lwt-ssl
   ocamlfind
   (re (>= 1.11))
   react

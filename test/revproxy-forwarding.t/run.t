@@ -94,13 +94,13 @@ to the target:
   x-forwarded-for: 192.0.2.1
 
 With keephost, the proxy sends the Host header of the request to the target,
-with the port of the target added since the header has none. It still
+as it is. It still
 connects to the target, not to that host:
 
   $ curl -s --max-time 10 -H 'Host: keephost.example' \
   >   http://127.0.0.1:$PORT6/z | mask_port
   path: /z
-  host: keephost.example:UPSTREAM_PORT
+  host: keephost.example
   https: false
   x-forwarded-proto: http
   x-forwarded-for: 127.0.0.1
@@ -124,7 +124,7 @@ sets or keeps:
   body: abc
   $ curl -s --max-time 10 -H 'Host: keephost.example' -H 'Connection: Host' \
   >   http://127.0.0.1:$PORT6/z | grep host | mask_port
-  host: keephost.example:UPSTREAM_PORT
+  host: keephost.example
 
 The response of the target loses its own such headers, and is sent in
 HTTP/1.1. A body that ended with the connection to the target is sent

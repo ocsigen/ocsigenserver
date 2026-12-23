@@ -16,4 +16,4 @@ listens on port 1 of the target. Self-contained POSIX sh.
 The request of wait_server logged the same line, hence sort -u:
 
   $ grep -o 'Cannot get a response.*' proxy.log | sort -u
-  Cannot get a response from http://127.0.0.1:1: Unix.Unix_error(Unix.ECONNREFUSED, "connect", "")
+  Cannot get a response from http://127.0.0.1:1: cannot connect: connect: Connection refused (the request was not sent)

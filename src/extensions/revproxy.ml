@@ -24,6 +24,7 @@
 
 open Lwt.Infix
 module Pcre = Re.Pcre
+module Client = Httpc_lwt_ssl
 
 let section = Logs.Src.create "ocsigen:ext:revproxy"
 
@@ -49,89 +50,125 @@ let client_address request_info =
   | `Forwarded_for ip -> ip
   | `Unix _ | `Unknown -> "unknown"
 
-(* [headers] without those meant for a single connection, which a proxy does
-   not forward (RFC 9110, section 7.6.1): Connection, the headers it names, and
-   those always meant for a single connection. Content-Length,
-   Transfer-Encoding and Host are kept, even when Connection names them: the
-   body is forwarded framed according to the first two, and keephost forwards
-   Host. *)
-let remove_hop_by_hop headers =
-  Ocsigen_http.Header.connection_options headers
-  @ ["connection"; "keep-alive"; "proxy-connection"; "te"; "upgrade"]
-  |> List.filter (fun name ->
-      not (List.mem name ["content-length"; "transfer-encoding"; "host"])
+(* The body of a request, to send to the target, with a function that gives the
+   exception raised while reading it, if any. *)
+let request_body request_info =
+  let failure = ref None in
+  let body =
+    match Ocsigen.Request.body request_info with
+    | `Empty -> Client.Empty
+    | `String s -> Client.String s
+    | `Strings l -> Client.String (String.concat "" l)
+    | `Stream chunks ->
+        let length =
+          match
+            Cohttp.Request.encoding (Ocsigen.Request.to_cohttp request_info)
+          with
+          | Cohttp.Transfer.Fixed length -> Some length
+          | Cohttp.Transfer.Chunked | Cohttp.Transfer.Unknown -> None
+        in
+        Client.stream ?length (fun () ->
+            Lwt.catch
+              (fun () -> Lwt_stream.get chunks)
+              (fun exn ->
+                failure := Some exn;
+                Lwt.reraise exn
+              )
+        )
+  in
+  body, fun () -> !failure
+
+(* The connections to the targets, kept open between requests. The bounds of
+   httpc on the time that a target takes are off, except to connect: a
+   response may take long to come, or pause, as those of Eliom's comet do. The
+   number of connections is bounded by that of the clients. *)
+let client =
+  lazy
+    (Client.create
+       ~config:
+         { Httpc.Client.default_config with
+           protocols = [`Http1]
+         ; max_connections = max_int
+         ; response_timeout = infinity
+         ; read_timeout = infinity
+         ; proxy = Httpc.Client.No_proxy
+         ; cleartext = Httpc.Client.Cleartext_anywhere
+         }
+       ()
+    )
+
+exception Target_error of Httpc.Client.error
+
+let () =
+  Printexc.register_printer (function
+    | Target_error error -> Some (Client.error_to_string error)
+    | _ -> None
   )
-  |> List.fold_left Cohttp.Header.remove headers
+
+exception Client_left
+
+(* [call ~client_closed ~headers ~body meth uri] is the response of the target.
+   The request is given up once [client_closed] resolves. *)
+let call ~client_closed ~headers ~body meth uri =
+  let response =
+    Client.send (Lazy.force client) ~headers ~body
+      (Navette_kit.Method.of_string (Cohttp.Code.string_of_method meth))
+      (Uri.to_string uri)
+  in
+  (* [client_closed] is given to [Lwt.choose] itself, which removes its callback
+     from it, so that they do not pile up during a long-lived connection of the
+     client. *)
+  Lwt.choose [Lwt.map ignore response; client_closed] >>= fun () ->
+  match Lwt.state response with
+  | Lwt.Return (Ok response) -> Lwt.return response
+  | Lwt.Return (Error error) -> Lwt.fail (Target_error error)
+  | Lwt.Fail exn -> Lwt.reraise exn
+  | Lwt.Sleep ->
+      (* The response may come all the same: its connection is then freed. *)
+      Lwt.on_success response (function
+        | Ok {Client.body; _} -> Client.Body.abort body
+        | Error _ -> ()
+      );
+      Lwt.cancel response;
+      Lwt.fail Client_left
 
 (* The response of the target as the server sends it to the client: in its own
    version of HTTP, without the headers meant for the connection to the target.
    A body delimited by the end of that connection is of unknown length, which
    the server frames for the client (chunked, or delimited by the end of the
-   connection to an HTTP/1.0 client). *)
-let forwarded_response response =
-  let headers = remove_hop_by_hop (Cohttp.Response.headers response) in
-  {response with Cohttp.Response.headers; version = `HTTP_1_1}
-
-(* [tracked body] is [body], read in the same way, with a function that gives
-   the exception raised while reading it, if any. *)
-let tracked body =
-  let failure = ref None in
-  let body =
-    match body with
-    | `Stream chunks ->
-        `Stream
-          (Lwt_stream.from (fun () ->
-               Lwt.catch
-                 (fun () -> Lwt_stream.get chunks)
-                 (fun exn ->
-                   failure := Some exn;
-                   Lwt.reraise exn
-                 )
-           )
-          )
-    | (`Empty | `String _ | `Strings _) as body -> body
+   connection to an HTTP/1.0 client). The body is given up, which closes the
+   connection to the target, if it is not sent, or once [client_closed]
+   resolves: reading it to the end could take forever. *)
+let forwarded_response ~client_closed {Client.status; headers; body} =
+  let encoding = Cohttp.Header.(get_transfer_encoding (of_list headers))
+  and headers =
+    Cohttp.Header.of_list (Navette_kit.Headers.without_hop_by_hop headers)
   in
-  body, fun () -> !failure
-
-(* [call ~client_closed ~headers ~body meth uri] sends the request to the
-   target on a connection of its own, closed once the body of the response is
-   read, the call fails, or [client_closed] resolves: a client that leaves
-   before the end of the response does not read it to the end. This is what
-   [Cohttp_lwt_unix.Client.call] does, except that cohttp-lwt 6 raises again,
-   outside of any promise, any failure of the call: an error while reading
-   the body of the request (one too large, for instance) or writing it to the
-   target stopped the server. The response comes with a function that closes
-   the connection, for a body that is not sent: reading it to the end could
-   take forever. The body then ends with what was already received, so that
-   its stream is closed. *)
-let call ~client_closed ~headers ~body meth uri =
-  let module Net = Cohttp_lwt_unix.Net in
-  let module Connection = Cohttp_lwt_unix.Connection in
-  Net.resolve ~ctx:(Lazy.force Net.default_ctx) uri
-  (* Persistent, as cohttp does, so that a chunked body is sent chunked. *)
-  >>= Connection.connect ~persistent:true
-  >>= fun connection ->
-  Lwt.catch
-    (fun () -> Connection.call connection ~headers ~body meth uri)
-    (fun exn ->
-      Connection.close connection;
-      Lwt.reraise exn
+  let abort () = Client.Body.abort body in
+  let write send =
+    let finished, finish = Lwt.wait () in
+    (* [Lwt.choose] removes its callback from the promise that does not
+       resolve, so that they do not pile up on [client_closed] during a
+       long-lived connection of the client. *)
+    Lwt.on_success (Lwt.choose [finished; client_closed]) abort;
+    Lwt.finalize
+      (fun () ->
+        Client.Body.iter body send >>= function
+        | Ok () -> Lwt.return_unit
+        | Error error -> Lwt.fail (Target_error error)
+      )
+      (fun () -> Lwt.wakeup_later finish (); Lwt.return_unit)
+  in
+  Ocsigen.Response.make
+    ~body:
+      (Ocsigen.Response.Body.make
+         ~release:(fun () -> abort (); Lwt.return_unit)
+         encoding write
+      )
+    (Cohttp.Response.make
+       ~status:(Cohttp.Code.status_of_code status)
+       ~encoding ~headers ()
     )
-  >|= fun ((_, response_body) as response) ->
-  ( match response_body with
-  | `Stream stream ->
-      (* [Lwt.choose] removes its callback from the promise that does not
-         resolve, so that they do not pile up on [client_closed] during a
-         long-lived connection of the client. *)
-      Lwt.on_termination
-        (Lwt.choose [Lwt_stream.closed stream; client_closed])
-        (fun () -> Connection.close connection)
-  | `Empty | `String _ | `Strings _ -> Connection.close connection
-  );
-  ( response
-  , fun () ->
-      Connection.close connection;
-      Cohttp_lwt.Body.drain_body response_body )
 
 (** Generate the pages from the request *)
 let gen dir = function
@@ -173,10 +210,10 @@ let gen dir = function
               (* Removed first, so that Connection cannot name the headers
                   set below. *)
               let h =
-                remove_hop_by_hop
-                  (Cohttp.Request.headers
-                     (Ocsigen.Request.to_cohttp request_info)
-                  )
+                Ocsigen.Request.to_cohttp request_info
+                |> Cohttp.Request.headers |> Cohttp.Header.to_list
+                |> Navette_kit.Headers.without_hop_by_hop
+                |> Cohttp.Header.of_list
               in
               let h =
                 Cohttp.Header.replace h
@@ -191,13 +228,16 @@ let gen dir = function
                   Ocsigen_http.Header.Name.(to_string x_forwarded_for)
                   (client_address request_info)
               in
-              (* Without keephost, cohttp sets the Host header from [target]. *)
+              (* Without keephost, httpc sets the Host header from [target]. *)
               if dir.keephost
               then h
               else
                 Cohttp.Header.remove h Ocsigen_http.Header.Name.(to_string host)
-            and body, body_failure = tracked (Ocsigen.Request.body request_info)
-            and meth = Ocsigen.Request.meth request_info in
+            and body, body_failure = request_body request_info
+            and meth = Ocsigen.Request.meth request_info
+            and client_closed =
+              Ocsigen.Request.connection_closed request_info
+            in
             (* An error while reading the body of the request comes from the
                 client (body too large, cut short, too slow), and the server
                 answers it as such. Whatever else goes wrong with the target
@@ -207,13 +247,19 @@ let gen dir = function
                 the step that fails and the library that does it. *)
             Lwt.catch
               (fun () ->
-                call
-                  ~client_closed:(Ocsigen.Request.connection_closed request_info)
-                  ~headers ~body meth target
+                call ~client_closed
+                  ~headers:(Cohttp.Header.to_list headers)
+                  ~body meth target
               )
               (fun exn ->
                 match body_failure (), exn with
                 | Some exn, _ | None, (Lwt.Canceled as exn) -> Lwt.reraise exn
+                | None, Client_left ->
+                    (* Nobody reads this answer. *)
+                    Lwt.fail
+                      (Ocsigen.Extensions.Ocsigen_http_error
+                         (Ocsigen_cookie_map.empty, `Bad_gateway)
+                      )
                 | None, exn ->
                     (* Not the path and query, which may carry data that
                          do not belong in the logs. *)
@@ -230,9 +276,7 @@ let gen dir = function
                          (Ocsigen_cookie_map.empty, `Bad_gateway)
                       )
               )
-            >|= fun ((response, body), release) ->
-            Ocsigen.Response.of_cohttp ~release
-              (forwarded_response response, body)
+            >|= forwarded_response ~client_closed
           in
           Lwt.return @@ Ocsigen.Extensions.Ext_found do_request
         )

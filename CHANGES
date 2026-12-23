@@ -1,6 +1,9 @@
 ==== 8.1.0~dev ===
 
 Incompatible changes:
+ * Revproxy uses httpc (from navette) instead of cohttp-lwt-unix. It keeps its
+   connections to the targets open between requests. With keephost, it no
+   longer adds the port of the target to the Host header.
  * Without <commandpipe> in the configuration file, or ~command_pipe for
    Ocsigen.Server.start, the server has no command pipe. It used to create one
    at the path given to ./configure --commandpipe (by default
