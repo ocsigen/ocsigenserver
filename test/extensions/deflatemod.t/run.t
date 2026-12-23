@@ -87,8 +87,8 @@ Without Accept-Encoding the response is not compressed:
   accept-ranges: bytes
   vary: accept-encoding
   server: Ocsigen
-  content-length: 12
   connection: keep-alive
+  content-length: 12
   
   Hello world
 
@@ -100,8 +100,8 @@ gzip:
   content-encoding: gzip
   vary: accept-encoding
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   Hello world
 
@@ -114,8 +114,8 @@ deflate (zlib format):
   content-encoding: deflate
   vary: accept-encoding
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   Hello world
 
@@ -128,8 +128,8 @@ zstd:
   content-encoding: zstd
   vary: accept-encoding
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   Hello world
 
@@ -142,8 +142,8 @@ When several codecs are offered, zstd is preferred:
   content-encoding: zstd
   vary: accept-encoding
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   Hello world
 
@@ -155,16 +155,16 @@ compression:
   HTTP/1.1 404 Not Found
   content-type: text/plain; charset=utf-8
   server: Ocsigen
-  content-length: 16
   connection: keep-alive
+  content-length: 16
   
   Error: Not Found
   $ curl_ doesnt_exists.html --compressed
   HTTP/1.1 404 Not Found
   content-type: text/plain; charset=utf-8
   server: Ocsigen
-  content-length: 16
   connection: keep-alive
+  content-length: 16
   
   Error: Not Found
 
@@ -178,8 +178,8 @@ compressed as any other response.
   content-encoding: gzip
   vary: accept-encoding
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   Error page
 
@@ -188,12 +188,12 @@ range is one of the uncompressed file. Here, a 416 for an unsatisfiable
 range:
 
   $ curl_ index.html -H "Range: bytes=1000-" -H "Accept-Encoding: gzip"
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   accept-ranges: bytes
   content-range: bytes */12
   server: Ocsigen
-  content-length: 0
   connection: keep-alive
+  content-length: 0
   
 
 The response to HEAD has no body. The compressed body that it would have had

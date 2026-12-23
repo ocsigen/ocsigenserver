@@ -7,10 +7,8 @@ open Lwt.Syntax
 let fail fmt = Printf.ksprintf (fun s -> prerr_endline s; exit 1) fmt
 
 let send ~meth response =
-  let _, write =
-    Ocsigen.Response.to_response_expert ~meth ~version:`HTTP_1_1 response
-  in
-  write () Lwt_io.null
+  let _, write = Ocsigen.Response.to_wire ~meth ~version:`HTTP_1_1 response in
+  write (fun _ -> Lwt.return_unit)
 
 let check what f =
   let n = 20 in

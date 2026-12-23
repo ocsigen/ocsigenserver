@@ -16,10 +16,11 @@ depends: [
   "conf-zlib"
   "conf-zstd"
   "conf-libev" {os != "win32"}
-  "cohttp-lwt-unix" {>= "6.0"}
-  "conduit-lwt-unix"
+  "cohttp" {>= "6.0"}
+  "cohttp-lwt" {>= "6.0"}
   "http"
   "httpc"
+  "httpd"
   "cryptokit"
   "ipaddr" {>= "2.1"}
   "lwt" {>= "6.1.0"}

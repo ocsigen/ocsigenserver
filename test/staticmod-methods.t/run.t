@@ -36,16 +36,16 @@ A file:
   allow: GET, HEAD, OPTIONS
   content-type: text/plain; charset=utf-8
   server: Ocsigen
-  content-length: 25
   connection: keep-alive
+  content-length: 25
   
   Error: Method Not Allowed
   $ req OPTIONS hello.txt
   HTTP/1.1 200 OK
   allow: GET, HEAD, OPTIONS
   server: Ocsigen
-  content-length: 0
   connection: keep-alive
+  content-length: 0
   
 
 A directory listing:
@@ -57,16 +57,16 @@ A directory listing:
   allow: GET, HEAD, OPTIONS
   content-type: text/plain; charset=utf-8
   server: Ocsigen
-  content-length: 25
   connection: keep-alive
+  content-length: 25
   
   Error: Method Not Allowed
   $ req OPTIONS dir/
   HTTP/1.1 200 OK
   allow: GET, HEAD, OPTIONS
   server: Ocsigen
-  content-length: 0
   connection: keep-alive
+  content-length: 0
   
 
 The error page of a missing file answers any method, with the status of the
@@ -76,23 +76,23 @@ error:
   HTTP/1.1 404 Not Found
   content-type: text/html; charset=utf-8
   server: Ocsigen
-  content-length: 11
   connection: keep-alive
+  content-length: 11
   
   Error page
   $ req POST missing.txt
   HTTP/1.1 404 Not Found
   content-type: text/html; charset=utf-8
   server: Ocsigen
-  content-length: 11
   connection: keep-alive
+  content-length: 11
   
   Error page
   $ req OPTIONS missing.txt
   HTTP/1.1 404 Not Found
   content-type: text/html; charset=utf-8
   server: Ocsigen
-  content-length: 11
   connection: keep-alive
+  content-length: 11
   
   Error page

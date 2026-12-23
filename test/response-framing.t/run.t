@@ -19,8 +19,8 @@ that the Content-Range alone suggests:
   HTTP/1.1 206 Partial Content
   content-range: bytes 0-4/10
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   5
   01234
@@ -32,8 +32,8 @@ A Content-Length set by the producer is dropped when the body is chunked:
   $ get http://x/length-chunked
   HTTP/1.1 200 OK
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   5
   hello
@@ -46,8 +46,8 @@ A fixed-length body with a Content-Range gets its Content-Length:
   HTTP/1.1 206 Partial Content
   content-range: bytes 5-9/10
   server: Ocsigen
-  content-length: 5
   connection: keep-alive
+  content-length: 5
   
   56789
 
@@ -56,9 +56,9 @@ fixed-length body:
 
   $ get http://x/length-fixed
   HTTP/1.1 200 OK
-  content-length: 5
   server: Ocsigen
   connection: keep-alive
+  content-length: 5
   
   world
 
@@ -68,8 +68,8 @@ its producer, and the connection stays open:
   $ get http://x/unknown-length
   HTTP/1.1 200 OK
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   7
   unknown
@@ -104,9 +104,9 @@ keeps it alive:
   hello
   $ get --http1.0 -H 'Connection: keep-alive' http://x/length-fixed
   HTTP/1.1 200 OK
-  content-length: 5
   server: Ocsigen
   connection: keep-alive
+  content-length: 5
   
   world
 
@@ -126,8 +126,8 @@ HTTP/1.0 client, it has no body to delimit, so the connection stays open:
   $ get -I http://x/unknown-length
   HTTP/1.1 200 OK
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   $ get --http1.0 -H 'Connection: keep-alive' -I http://x/unknown-length
   HTTP/1.1 200 OK
@@ -150,19 +150,19 @@ but no body: on a connection, the next response follows its headers.
   HTTP/1.1 206 Partial Content
   content-range: bytes 0-4/10
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   HTTP/1.1 200 OK
-  content-length: 5
   server: Ocsigen
   connection: keep-alive
+  content-length: 5
   
   HTTP/1.1 206 Partial Content
   content-range: bytes 5-9/10
   server: Ocsigen
-  content-length: 5
   connection: close
+  content-length: 5
   
   56789
 

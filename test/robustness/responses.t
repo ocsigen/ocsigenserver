@@ -139,15 +139,15 @@ Unsatisfiable ranges give 416 with the length of the file (section 15.5.17),
 even with a first position too large to be represented.
 
   $ range bytes=6-
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
   $ range bytes=-0
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
   $ range bytes=99999999999999999999-
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
 

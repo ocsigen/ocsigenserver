@@ -10,6 +10,7 @@ module Body = struct
     { write : (string -> unit Lwt.t) -> unit Lwt.t
     ; encoding : Transfer.encoding
     ; release : unit -> unit Lwt.t
+    ; text : string option (* The whole body, when it is known *)
     }
 
   (* The body is dropped whatever happens: whoever drops it can do nothing
@@ -32,12 +33,18 @@ module Body = struct
           let released = lazy (release_logging_failure release) in
           fun () -> Lazy.force released
     in
-    {write; encoding; release}
+    {write; encoding; release; text = None}
 
   let empty = make (Fixed 0L) (fun _write -> Lwt.return_unit)
 
   let of_string s =
-    make (Transfer.Fixed (Int64.of_int (String.length s))) (fun write -> write s)
+    { (make
+         (Transfer.Fixed (Int64.of_int (String.length s)))
+         (fun write -> write s)
+      )
+      with
+      text = Some s
+    }
 
   let of_cohttp ?release ~encoding body =
     let release =
@@ -50,6 +57,7 @@ module Body = struct
   let write {write; _} = write
   let transfer_encoding {encoding; _} = encoding
   let release {release; _} = release ()
+  let to_string_opt {text; _} = text
 end
 
 type t =
@@ -347,7 +355,7 @@ let make_cookies_headers path t hds =
     )
     t hds
 
-(* The framing that [headers] announce must be the one [to_response_expert]
+(* The framing that [headers] announce must be the one the server
    writes, that of the body. [Header.add_transfer_encoding] trusts the headers
    instead: it infers a fixed length from a Content-Range alone, so a chunked
    body with a Content-Range went out with neither chunking nor a length. The
@@ -406,20 +414,7 @@ let wire_encoding ~version {a_body; _} =
       Transfer.Unknown
   | _, Transfer.Fixed length -> Transfer.Fixed length
 
-(* The response to HEAD keeps the headers of the response to GET, framing
-   included (RFC 9110 9.3.2), but a client reads no body after it: the bytes of
-   one would be taken for the start of the next response on the connection. A
-   body delimited by the end of the connection (to an HTTP/1.0 client) is
-   announced with Connection: close, so that the server closes the connection
-   after the body (not after a response to HEAD, which has no body). *)
-let to_response_expert ~meth ~version t =
-  let module R = Cohttp_lwt_unix.Response in
-  let write_footer encoding oc =
-    (* Copied from [cohttp/response.ml]. *)
-    match encoding with
-    | Transfer.Chunked -> Lwt_io.write oc "0\r\n\r\n"
-    | Transfer.Fixed _ | Transfer.Unknown -> Lwt.return_unit
-  in
+let to_wire ~meth ~version t =
   let encoding = wire_encoding ~version t in
   let res = to_cohttp_response ~encoding t in
   let res =
@@ -432,12 +427,9 @@ let to_response_expert ~meth ~version t =
     | Transfer.Unknown | Transfer.Chunked | Transfer.Fixed _ -> res
   in
   ( res
-  , fun _ic oc ->
+  , fun write ->
       if sends_body ~meth t
-      then
-        let writer = R.make_body_writer ~flush:false res oc in
-        let* () = Body.write t.a_body (R.write_body writer) in
-        write_footer encoding oc
+      then Body.write t.a_body write
       else Body.release t.a_body )
 
 let response t = t.a_response

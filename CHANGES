@@ -1,9 +1,24 @@
 ==== 8.1.0~dev ===
 
 Incompatible changes:
- * Revproxy uses httpc (from navette) instead of cohttp-lwt-unix. It keeps its
-   connections to the targets open between requests. With keephost, it no
-   longer adds the port of the target to the Host header.
+ * The server uses httpd, and Revproxy httpc (both from navette), instead of
+   cohttp-lwt-unix and conduit. The types of Cohttp and Cohttp_lwt remain in
+   the interface, but a program that uses Cohttp_lwt_unix must now depend on
+   it itself.
+   Ocsigen.Response.to_response_expert is replaced by to_wire.
+   Ocsigen.Request.connection_closed is now resolved as soon as the client
+   leaves, even while its request is handled, or closes its sending side.
+   Malformed requests are answered with 400 (or 505 for an unsupported
+   version) instead of closing the connection, or waiting. Request targets
+   over 32 KiB are answered with 414, and header fields over 64 KiB with 431.
+   A response no longer waits for the rest of the body of its request.
+   A connection is closed to make room for another only after one second
+   without a request, and this is no longer logged. The access log has a line
+   for a response once it is sent, with its actual size.
+   Ocsigen.Request.make takes connection_closed as a lazy promise.
+   Revproxy keeps its connections to the targets open between requests, and
+   gives up a request whose client leaves. With keephost, it no longer adds
+   the port of the target to the Host header.
  * Without <commandpipe> in the configuration file, or ~command_pipe for
    Ocsigen.Server.start, the server has no command pipe. It used to create one
    at the path given to ./configure --commandpipe (by default
@@ -187,8 +202,7 @@ New features:
      that keeps its connections to the server alive, the idle timeout of the
      proxy must be below this one.
    Producing a response is not bounded, so that long computations, streamed
-   responses and Eliom's comet requests are not cut. A single ticker checks
-   all the connections once a second; reads and writes cost no timer.
+   responses and Eliom's comet requests are not cut.
  * Security: when the server is full (<maxconnected>), it makes room for a new
    client by closing the oldest connection that its client is not using (idle,
    without the start of a request, or with a TLS handshake not finished), as

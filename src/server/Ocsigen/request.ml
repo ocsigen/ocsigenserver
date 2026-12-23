@@ -80,7 +80,7 @@ type t =
   ; r_cookies_override : string Ocsigen_cookie_map.Map_inner.t option
   ; mutable r_request_cache : Polytables.t
   ; mutable r_tries : int
-  ; r_connection_closed : unit Lwt.t
+  ; r_connection_closed : unit Lwt.t Lazy.t
   ; r_timeofday : float
   }
 
@@ -337,5 +337,5 @@ let forward_ip {r_forward_ip; _} = r_forward_ip
 let request_cache {r_request_cache; _} = r_request_cache
 let tries {r_tries; _} = r_tries
 let incr_tries r = r.r_tries <- r.r_tries + 1
-let connection_closed {r_connection_closed; _} = r_connection_closed
+let connection_closed {r_connection_closed; _} = Lazy.force r_connection_closed
 let timeofday {r_timeofday; _} = r_timeofday

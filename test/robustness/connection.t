@@ -19,8 +19,8 @@ options are case-insensitive, and the field may be a list.
   x-frame-options: SAMEORIGIN
   referrer-policy: strict-origin-when-cross-origin
   server: Ocsigen
-  content-length: 6
   connection: close
+  content-length: 6
   
   hello
   [closed]
@@ -52,8 +52,8 @@ The whole response is sent before the connection is closed, over TLS too.
   x-frame-options: SAMEORIGIN
   referrer-policy: strict-origin-when-cross-origin
   server: Ocsigen
-  content-length: 6
   connection: close
+  content-length: 6
   
   hello
   [closed]
