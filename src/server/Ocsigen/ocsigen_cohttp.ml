@@ -840,23 +840,16 @@ let on_connection peer =
         ()
 
 let serve {address; port; ssl; tls; sockets} ~connector =
-  let rec server =
-    lazy
-      (Http_server.create ?context:tls ~config:(httpd_config ())
-         ~pool:(Lazy.force pool) ~on_error
-         ~on_refused:(on_refused ~ssl ~address ~port)
-         ~on_connection:(fun peer ->
-           (* The configuration may have been reloaded: this connection is the
-              first to use the new settings. *)
-           let server = Lazy.force server and config = httpd_config () in
-           if Http_server.config server <> config
-           then Http_server.set_config server config;
-           on_connection peer
-         )
-         (handler ~ssl ~address ~port ~connector)
-      )
+  let server =
+    (* The configuration may be reloaded: each connection uses the settings of
+       the time when it is accepted. *)
+    Http_server.create ?context:tls ~config:(httpd_config ())
+      ~current_config:httpd_config ~pool:(Lazy.force pool) ~on_error
+      ~on_refused:(on_refused ~ssl ~address ~port)
+      ~on_connection
+      (handler ~ssl ~address ~port ~connector)
   in
-  Lwt.join (List.map (Http_server.listen (Lazy.force server)) sockets)
+  Lwt.join (List.map (Http_server.listen server) sockets)
 
 let service ?ssl ~address ~port ~connector () =
   listen ?ssl ~address ~port () >>= serve ~connector

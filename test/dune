@@ -91,6 +91,10 @@
  (deps parseconfig/test.exe))
 
 (cram
+ (applies_to reload)
+ (deps client-timeout/client.exe))
+
+(cram
  (applies_to reload-settings)
  (deps reload-settings/test.exe))
 

@@ -100,6 +100,17 @@ port is shown as PORT):
   $ redirection
   http://example.org:PORT/dir/
 
+The new connections use the new timeouts: an idle connection is closed after 3
+seconds, instead of 75 (see ../client-timeout/client.ml).
+
+  $ write_conf '' '<keepalivetimeout>3</keepalivetimeout>'
+  $ reload log/warnings.log 'Config file reloaded' 3
+  $ PLAIN_PORT=$PORT1 TLS_PORT=$PORT1 LIMIT_PORT=$PORT1 POOL_PORT=$PORT1 \
+  >   POOL_TLS_PORT=$PORT1 ../client-timeout/client.exe idle-keepalive
+  HTTP/1.1 200 OK: index
+  
+  closed by the server after the keep-alive timeout, without answering
+
   $ (sleep 10; kill $SERVER_PID) >/dev/null 2>&1 &
   $ WATCHDOG=$!
   $ send_command $SERVER_PID local.cmd shutdown
