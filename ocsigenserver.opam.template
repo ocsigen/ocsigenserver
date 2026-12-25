@@ -30,15 +30,15 @@ install:[make "install.files"]
 # Until navette is released. To remove before releasing Ocsigen Server.
 pin-depends: [
   ["navette-kit.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
   ["navette-wire.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
-  ["httpc.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
-  ["httpd.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-httpc.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-httpd.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
   ["navette-lwt.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
   ["navette-lwt-ssl.dev"
-   "git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a"]
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
 ]

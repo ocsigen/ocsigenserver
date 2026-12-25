@@ -25,14 +25,14 @@
   (cohttp (>= 6.0))
   (cohttp-lwt (>= 6.0))
   http
-  httpc
-  httpd
   cryptokit
   (ipaddr (>= 2.1))
   (lwt (>= 6.1.0))
   lwt_react
   lwt_ssl
   magic-mime
+  navette-httpc
+  navette-httpd
   navette-kit
   navette-lwt-ssl
   ocamlfind

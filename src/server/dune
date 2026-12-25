@@ -10,7 +10,7 @@
  (libraries
   xml-light
   cohttp-lwt
-  httpd
+  navette-httpd
   navette-kit
   navette-lwt-ssl.httpd
   ipaddr.unix
