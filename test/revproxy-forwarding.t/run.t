@@ -94,13 +94,13 @@ to the target:
   x-forwarded-for: 192.0.2.1
 
 With keephost, the proxy sends the Host header of the request to the target,
-with the port of the target added since the header has none. It still
+as it is. It still
 connects to the target, not to that host:
 
   $ curl -s --max-time 10 -H 'Host: keephost.example' \
   >   http://127.0.0.1:$PORT6/z | mask_port
   path: /z
-  host: keephost.example:UPSTREAM_PORT
+  host: keephost.example
   https: false
   x-forwarded-proto: http
   x-forwarded-for: 127.0.0.1
@@ -124,7 +124,7 @@ sets or keeps:
   body: abc
   $ curl -s --max-time 10 -H 'Host: keephost.example' -H 'Connection: Host' \
   >   http://127.0.0.1:$PORT6/z | grep host | mask_port
-  host: keephost.example:UPSTREAM_PORT
+  host: keephost.example
 
 The response of the target loses its own such headers, and is sent in
 HTTP/1.1. A body that ended with the connection to the target is sent
@@ -142,8 +142,8 @@ with its timeout):
   HTTP/1.1 200 OK
   X-End: 1
   server: Ocsigen
-  transfer-encoding: chunked
   connection: keep-alive
+  transfer-encoding: chunked
   
   1d
   body ended by the connection
@@ -165,9 +165,9 @@ make the proxy close the connection to the client:
   $ curl -si --max-time 10 http://127.0.0.1:$PORT7/length | tr -d '\r' \
   >   | grep -iv '^date:'
   HTTP/1.1 200 OK
-  content-length: 3
   server: Ocsigen
   connection: keep-alive
+  content-length: 3
   
   ok
 
@@ -181,6 +181,22 @@ connection to the target, which would otherwise stay open:
   > done
   $ grep '/endless' raw.log
   /endless: connection closed
+
+The same holds for a client that leaves before the target answers:
+
+  $ curl -s --max-time 10 http://127.0.0.1:$PORT7/silent &
+  $ CLIENT=$!
+  $ wait_raw () {
+  >   for _ in $(seq 1 50); do
+  >     grep "$1" raw.log && return; sleep 0.1
+  >   done
+  >   echo "not seen: $1"
+  > }
+  $ wait_raw '/silent: request'
+  /silent: request received
+  $ kill $CLIENT
+  $ wait_raw '/silent: connection'
+  /silent: connection closed
 
 A response whose body is not sent, here one turned into a 204 by
 <sethttpcode>, closes the connection to the target instead of reading the body

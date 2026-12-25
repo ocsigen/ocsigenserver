@@ -24,6 +24,6 @@ INCS=   -I ${BLD}/server/.ocsigenserver.objs/byte \
 ## static configuration (Ocsigen_base.Config_static) lists its own packages, in
 ## src/files/ocsigenserver.conf/gen.ml: keep both lists in sync.
 
-SERVER_PACKAGE := lwt_ssl,bytes,lwt.unix,logs,logs-syslog,syslog-message,ipaddr,findlib,cryptokit,re,str,xml-light,dynlink,cohttp-lwt-unix,http
+SERVER_PACKAGE := lwt_ssl,bytes,lwt.unix,logs,logs-syslog.unix,syslog-message,ipaddr,findlib,cryptokit,re,str,xml-light,dynlink,cohttp-lwt,http,ipaddr.unix,magic-mime,navette-kit,navette-httpd,navette-lwt-ssl.httpd
 
 LIBS := -package ${SERVER_PACKAGE} ${INCS}

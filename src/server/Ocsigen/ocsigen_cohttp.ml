@@ -2,6 +2,8 @@ open Lwt.Infix
 
 let section = Logs.Src.create "ocsigen:cohttp"
 
+module Http_server = Httpd_lwt_ssl
+
 exception Ocsigen_http_error of Ocsigen_cookie_map.t * Cohttp.Code.status
 
 exception
@@ -20,20 +22,12 @@ let _print_request fmt request =
     (fun key value -> Format.fprintf fmt "\t%s = %s\n" key value)
     (Cohttp.Request.headers request)
 
-let connections = Hashtbl.create 256
-
-let get_number_of_connected, incr_connected, decr_connected =
-  (* TODO: Use Atomic once the 4.12 dependency is acceptable. *)
-  let connected = ref 0 in
-  (fun () -> !connected), (fun () -> incr connected), fun () -> decr connected
-
 exception Ocsigen_is_dir of (Request.t -> Uri.t)
 
-(* cohttp writes the headers as they are: a CR or LF in a value ends the
-   header, and text injected by a client in a value could add other headers
-   (response splitting). A [;] in a cookie would add attributes to it. The
-   response is checked before it is sent, and replaced by an error if
-   something cannot be written. *)
+(* A CR or LF in the value of a header would end it, and text injected by a
+   client in a value could add other headers (response splitting). A [;] in a
+   cookie would add attributes to it. The response is checked before it is sent,
+   and replaced by an error if something cannot be written. *)
 module Field_check = struct
   let is_tchar = Ocsigen_http.Http1.is_tchar
   let is_field_value_char = Ocsigen_http.Http1.is_field_value_char
@@ -137,7 +131,8 @@ module Access_log = struct
       s;
     Buffer.contents buf
 
-  let line request response =
+  (* [bytes] is the size of the body as it was sent, without the framing. *)
+  let line ~bytes request response =
     let quoted s = "\"" ^ escape s ^ "\"" in
     let header name =
       match Request.header request name with
@@ -162,18 +157,7 @@ module Access_log = struct
       Cohttp.Code.code_of_status
         (Cohttp.Response.status (Response.response response))
     in
-    (* The response size is carried by the body transfer encoding, not a
-       header: known for fixed-length bodies (e.g. static files), "-" when
-       streamed with an unknown length, and 0 when no body is sent (HEAD). *)
-    let bytes =
-      if not (Response.sends_body ~meth:(Request.meth request) response)
-      then "0"
-      else
-        match Response.Body.transfer_encoding (Response.body response) with
-        | Cohttp.Transfer.Fixed n -> Int64.to_string n
-        | Cohttp.Transfer.Chunked | Cohttp.Transfer.Unknown -> "-"
-    in
-    Printf.sprintf "%s - %s %s %s %d %s %s %s"
+    Printf.sprintf "%s - %s %s %s %d %d %s %s"
       (Request.client_ip_to_string request)
       user
       (time (Request.timeofday request))
@@ -194,53 +178,47 @@ let allows_keep_alive version headers =
   | `HTTP_1_1 -> true
   | `HTTP_1_0 | `Other _ -> List.mem "keep-alive" options
 
-(* [body], checked against the length announced by [request] and against
-   <maxrequestbodysize>:
+(* The client did not send the body of its request in time. *)
+exception Body_timeout
+
+(* The body of a request:
    - Reading more than <maxrequestbodysize> bytes fails with
      [Ocsigen_Request_too_long], which the server answers with 413. When the
      announced length is above the limit, the first read fails, before any of
-     the body is read. cohttp still reads and discards the rest of the body
-     before the response is sent.
-   - Reading fails with [Request.Truncated_body] if the body ends before the
-     announced length. cohttp takes the end of the connection in the middle of
-     a body of known length for the end of the body, so that a client that
-     leaves in the middle of an upload would have it handled as if it were
-     complete. A chunked body cannot be checked from here. *)
-let checked_body request body =
-  let length =
-    match Http.Header.get_transfer_encoding (Http.Request.headers request) with
-    | Http.Transfer.Fixed length -> Some length
-    | Http.Transfer.Chunked | Http.Transfer.Unknown -> None
-  and limit = Config.get_maxrequestbodysize () in
-  match body, length, limit with
-  | `Stream _, Some length, Some limit when Int64.compare length limit > 0 ->
-      `Stream
-        (Lwt_stream.from (fun () ->
-             Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long
-         )
-        )
-  | `Stream chunks, _, _ when Option.is_some length || Option.is_some limit ->
-      let received = ref 0L in
-      `Stream
-        (Lwt_stream.from (fun () ->
-             Lwt_stream.get chunks >>= function
-             | Some chunk as c -> (
-                 received :=
-                   Int64.add !received (Int64.of_int (String.length chunk));
-                 match limit with
-                 | Some limit when Int64.compare !received limit > 0 ->
-                     Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long
-                 | Some _ | None -> Lwt.return c
-               )
-             | None -> (
-               match length with
-               | Some length when Int64.compare !received length < 0 ->
-                   Lwt.fail Request.Truncated_body
-               | Some _ | None -> Lwt.return_none
-             )
-         )
-        )
-  | body, _, _ -> body
+     the body is read.
+   - Reading fails with [Request.Truncated_body] if the client leaves before
+     the end of the body, so that it is not handled as if it were complete. *)
+let request_body cohttp_request (http_request : Http_server.request) =
+  let too_long () = Lwt.fail Ocsigen_base.Lib.Ocsigen_Request_too_long in
+  let exceeds n =
+    match Config.get_maxrequestbodysize () with
+    | Some limit -> Int64.compare n limit > 0
+    | None -> false
+  in
+  let received = ref 0L in
+  let check = function
+    | Ok (Some chunk as c) ->
+        received := Int64.add !received (Int64.of_int (String.length chunk));
+        if exceeds !received then too_long () else Lwt.return c
+    | Ok None -> Lwt.return_none
+    | Error `Timeout -> Lwt.fail Body_timeout
+    | Error (`Too_large _) -> too_long ()
+    | Error (`Closed _) -> Lwt.fail Request.Truncated_body
+  in
+  if Http_server.Body.is_empty http_request.body
+  then `Empty
+  else
+    match
+      Http.Header.get_transfer_encoding (Http.Request.headers cohttp_request)
+    with
+    | Http.Transfer.Fixed length when exceeds length ->
+        `Stream (Lwt_stream.from too_long)
+    | Http.Transfer.Fixed _ | Http.Transfer.Chunked | Http.Transfer.Unknown ->
+        `Stream
+          (Lwt_stream.from (fun () ->
+               Http_server.Body.next http_request.body >>= check
+           )
+          )
 
 (* The response for an error [status]. Never leak the OCaml exception
    (constructor names, file paths, ...) to the client: the details stay in the
@@ -255,32 +233,134 @@ let error_response ?headers ?msg (status : Cohttp.Code.status) =
   in
   Response.respond_error ?headers ~status ~body ()
 
-let handler
-    ~ssl ~address ~port ~connector ~guard (flow, conn) cohttp_request body =
-  (* cohttp calls this once the headers of [cohttp_request] have arrived. *)
-  Connection_guard.set_phase guard Connection_guard.Request;
-  let keep_alive_requested =
-    allows_keep_alive
-      (Http.Request.version cohttp_request)
-      (Http.Request.headers cohttp_request)
+let cohttp_version = function
+  | 1, 0 -> `HTTP_1_0
+  | 1, 1 -> `HTTP_1_1
+  | major, minor -> `Other (Printf.sprintf "HTTP/%d.%d" major minor)
+
+(* The failure of the body of a response whose client has left. *)
+exception Response_interrupted of exn
+
+(* The errors of httpd: mostly the exceptions of the body of a response, raised
+   while it is sent. The response is cut short. *)
+let on_error _request exn _backtrace =
+  match exn with
+  | Response_interrupted exn ->
+      Logs.debug ~src:section (fun fmt ->
+          fmt "Response interrupted, its client having left: %s"
+            (Printexc.to_string exn)
+      )
+  | Unix.Unix_error (error, "accept", _) ->
+      Logs.err ~src:section (fun fmt ->
+          fmt "Cannot accept a connection: %s" (Unix.error_message error)
+      )
+  | exn ->
+      Logs.err ~src:section (fun fmt ->
+          fmt "Unhandled exception: %s" (Printexc.to_string exn)
+      )
+
+(* Sends [response], in answer to [http_request]. Its body is written as httpd
+   asks for it, or released if it is not sent. *)
+let send
+    (http_request : Http_server.request)
+    request
+    response
+    ~client_left
+    ~keep_alive_requested
+    ~on_sent =
+  let res, write_body =
+    Response.to_wire ~meth:(Request.meth request)
+      ~version:(Request.version request) response
   in
-  let filenames = ref [] in
-  let edn = Conduit_lwt_unix.endp_of_flow flow in
-  let client_conn =
-    match edn with
-    | `TCP (ip, port) | `TLS (_, `TCP (ip, port)) -> `Inet (ip, port)
-    | `Unix_domain_socket path | `TLS (_, `Unix_domain_socket path) ->
-        `Unix path
-    | _ -> `Unknown
+  let headers =
+    let headers = Http.Response.headers res in
+    match http_request.protocol with
+    | `Http2 -> headers
+    | `Http1 ->
+        (* The connection is kept alive if both the request and the response
+           allow it, and the response says whether it is. *)
+        if
+          keep_alive_requested
+          && allows_keep_alive (Http.Response.version res) headers
+        then Http.Header.add_unless_exists headers "connection" "keep-alive"
+        else Http.Header.replace headers "connection" "close"
+  in
+  let body =
+    match Response.Body.to_string_opt (Response.body response) with
+    | Some text ->
+        (* Much cheaper than a stream. *)
+        Http_server.String text
+    | None ->
+        let started = ref false and cut = ref false in
+        let release () =
+          if not !started
+          then
+            Lwt.async (fun () -> Response.Body.release (Response.body response))
+        in
+        let length =
+          match Response.Body.transfer_encoding (Response.body response) with
+          | Cohttp.Transfer.Fixed length -> Some length
+          | Cohttp.Transfer.Chunked | Cohttp.Transfer.Unknown -> None
+        in
+        Http_server.push_stream ?length ~release http_request (fun push ->
+            started := true;
+            Lwt.catch
+              (fun () ->
+                write_body (function
+                  | "" -> Lwt.return_unit
+                  | chunk -> (
+                      push chunk >>= function
+                      | Ok () -> Lwt.return_unit
+                      | Error _ ->
+                          cut := true;
+                          Lwt.fail (Unix.Unix_error (Unix.EPIPE, "write", ""))
+                    )
+                )
+              )
+              (fun exn ->
+                if !cut || client_left ()
+                then Lwt.fail (Response_interrupted exn)
+                else Lwt.reraise exn
+              )
+        )
+  in
+  Http_server.response ~on_sent
+    ~headers:(Http.Header.to_list headers)
+    (Http.Status.to_int (Http.Response.status res))
+    body
+
+let client_conn_of_peer = function
+  | Some (Unix.ADDR_INET (ip, port)) -> `Inet (Ipaddr_unix.of_inet_addr ip, port)
+  | Some (Unix.ADDR_UNIX path) -> `Unix path
+  | None -> `Unknown
+
+let handler ~ssl ~address ~port ~connector (http_request : Http_server.request)
+    =
+  (* Resolved once the client leaves, or resets the request over HTTP/2, and at
+     the latest when the response is over: no callback stays on a promise of the
+     connection, on which they would pile up. Lazy, since httpd reads ahead to
+     see the client leave, which has a cost. *)
+  let over, wake_over = Lwt.wait () in
+  let finished () =
+    if Lwt.is_sleeping over then Lwt.wakeup_later wake_over ()
   in
   let connection_closed =
-    try fst (Hashtbl.find connections conn)
-    with Not_found ->
-      let ((connection_closed, _) as p) = Lwt.wait () in
-      Hashtbl.add connections conn p;
-      incr_connected ();
-      connection_closed
+    lazy
+      (let _unwatch : unit -> unit =
+         Http_server.watch_client http_request (fun _ -> finished ())
+       in
+       over
+      )
   in
+  let client_left () = not (Lwt.is_sleeping over) in
+  let version = cohttp_version http_request.version
+  and headers = Http.Header.of_list http_request.headers
+  and meth =
+    Cohttp.Code.method_of_string (Navette_kit.Method.to_string http_request.meth)
+  and target = http_request.target in
+  let cohttp_request = Http.Request.make ~meth ~version ~headers target in
+  let keep_alive_requested = allows_keep_alive version headers in
+  let filenames = ref [] in
   let handle_error exn =
     (* The client only gets a generic message (below), so the logs must say
        what went wrong: as an error when the server failed, as a warning when
@@ -332,11 +412,11 @@ let handler
                  configuration options)"
           );
           None, `Request_entity_too_large, None, Ocsigen_cookie_map.empty
-      (* The body of the request did not arrive in time. The socket is shut
-         down before this is sent (see [Connection_guard]), and the closing is
-         logged then. The access log records the request with this status all
-         the same, as nginx and Apache do. *)
-      | Connection_guard.Timed_out ->
+      (* The body of the request did not arrive in time. httpd has ended the
+         request, so nobody reads this answer, and has logged why. The access
+         log records the request with this status all the same, as nginx and
+         Apache do. *)
+      | Body_timeout | Ocsigen_base.Ocsigen_stream.Interrupted Body_timeout ->
           log Logs.Debug "Got exception";
           None, `Request_timeout, None, Ocsigen_cookie_map.empty
       | _ ->
@@ -347,43 +427,22 @@ let handler
       (error_response ?headers ?msg:explicit_msg ret_code)
       cookies
   in
-  let meth =
-    Ocsigen_http.Http1.request_method (Cohttp.Request.meth cohttp_request)
-  in
-  let cohttp_request =
-    match meth with
-    | Some meth -> {cohttp_request with Http.Request.meth}
-    | None -> cohttp_request
-  in
   (* TODO: equivalent of Ocsigen_range *)
   let request =
-    Request.make ~address ~port ~ssl ~filenames ~client_conn
-      ~body:(checked_body cohttp_request body)
+    Request.make ~address ~port ~ssl ~filenames
+      ~client_conn:(client_conn_of_peer http_request.peer)
+      ~body:(request_body cohttp_request http_request)
       ~connection_closed cohttp_request
   in
-  let version = Cohttp.Request.version cohttp_request
-  and headers = Cohttp.Request.headers cohttp_request in
   let action =
-    let target = Cohttp.Request.resource cohttp_request in
     match meth with
-    | None -> `Reject (`Bad_request, "invalid method")
-    | Some _ when not (Ocsigen_http.Http1.valid_field_values headers) ->
-        `Reject (`Bad_request, "control character in a header field value")
-    | Some `CONNECT ->
+    | `CONNECT ->
         (* The server is not a forward proxy. *)
         `Reject (`Not_implemented, "CONNECT is not supported")
-    | Some meth -> (
-      (* The asterisk-form target is for OPTIONS only, about the whole server
-         (RFC 9112, section 3.2.4). *)
-      match
-        Ocsigen_http.Http1.check_host version headers ~target, meth, target
-      with
-      | Error reason, _, _ -> `Reject (`Bad_request, reason)
-      | Ok (), `OPTIONS, "*" -> `Server_options
-      | Ok (), _, "*" ->
-          `Reject (`Bad_request, "asterisk-form target without OPTIONS")
-      | Ok (), _, _ -> `Serve
-    )
+    | _ when not (Ocsigen_http.Http1.valid_host headers) ->
+        `Reject (`Bad_request, "invalid Host")
+    | `OPTIONS when target = "*" -> `Server_options
+    | _ -> `Serve
   in
   Lwt.finalize
     (fun () ->
@@ -432,71 +491,23 @@ let handler
             error_response `Internal_server_error
         )
       >>= fun response ->
-      (* cohttp drops the response without calling its writer if it fails to
-         read the rest of the body of the request (a client too slow, or that
-         leaves) or to write the headers; an exception raised below drops it
-         too. Its body is then released once the connection is closed. On a
-         connection kept alive, [Lwt.choose] detaches the callback from
-         [connection_closed] once the writer starts, so that callbacks do not
-         pile up there, one for each request. *)
-      let writing, start_writing = Lwt.wait () in
-      Lwt.on_success
-        (Lwt.choose [writing; connection_closed])
-        (fun () ->
-          if Lwt.is_sleeping writing
-          then
-            Lwt.async (fun () -> Response.Body.release (Response.body response))
-        );
-      Messages.accesslog (Access_log.line request response);
-      let res, write_body =
-        Response.to_response_expert ~meth:(Request.meth request) ~version
-          response
+      (* The access log has a line for each response, written once it is sent,
+         or cut: its size is known then. *)
+      let on_sent {Httpd.Server.bytes; _} =
+        finished ();
+        Messages.accesslog (Access_log.line ~bytes request response)
       in
-      (* As cohttp does for the responses it writes itself, which expert
-          responses are not: the connection is kept alive if both the request
-          and the response allow it, and the response says whether it is.
-          Once the response is written, the connection waits for the next
-          request, or is closed. It is closed after a rejected request too,
-          which is safer. *)
-      let keep_alive =
+      (* The connection is closed after a rejected request, which is safer. *)
+      let keep_alive_requested =
         keep_alive_requested
-        && ( match action with
-          | `Reject _ -> false
-          | `Serve | `Server_options -> true
-          )
-        && allows_keep_alive
-             (Http.Response.version res)
-             (Http.Response.headers res)
-      in
-      let res =
-        let headers = Http.Response.headers res in
-        { res with
-          Http.Response.headers =
-            ( if keep_alive
-              then
-                Http.Header.add_unless_exists headers "connection" "keep-alive"
-              else Http.Header.replace headers "connection" "close"
-            )
-        }
+        &&
+        match action with
+        | `Reject _ -> false
+        | `Serve | `Server_options -> true
       in
       Lwt.return
-        ( res
-        , fun ic oc ->
-            Lwt.wakeup start_writing ();
-            write_body ic oc >>= fun () ->
-            if keep_alive
-            then (
-              Connection_guard.set_phase guard Connection_guard.Idle;
-              Lwt.return_unit
-            )
-            else (
-              Connection_guard.close guard;
-              (* cohttp would read the next request, which may already be in
-                  its buffer, out of reach of the guard: no request is served
-                  after this one (RFC 9112, section 9.6). [Timed_out] ends the
-                  connection quietly (see [serve_guarded]). *)
-              Lwt.fail Connection_guard.Timed_out
-            )
+        (send http_request request response ~client_left ~keep_alive_requested
+           ~on_sent
         )
     )
     (fun () ->
@@ -525,22 +536,59 @@ let handler
       Lwt.return_unit
     )
 
-let conn_closed (_flow, conn) =
-  try
-    Lwt.wakeup (snd (Hashtbl.find connections conn)) ();
-    Hashtbl.remove connections conn;
-    decr_connected ()
-  with Not_found -> ()
+let client_conn_to_string = function
+  | `Inet (ip, _) -> Ipaddr.to_string ip
+  | `Forwarded_for _ | `Unix _ | `Unknown -> "a local client"
 
-let stop, stop_wakener = Lwt.wait ()
+(* What httpd refuses itself. A malformed request is logged as those that
+   [handler] rejects. *)
+let on_refused ~ssl ~address ~port peer refusal =
+  let client_conn = client_conn_of_peer peer in
+  let client = client_conn_to_string client_conn in
+  match refusal with
+  | Httpd.Server.Refused_connection reason ->
+      Logs.info ~src:section (fun fmt ->
+          fmt "Connection of %s refused: %s" client reason
+      )
+  | Httpd.Server.Slow_client {during; _} ->
+      Logs.info ~src:section (fun fmt ->
+          fmt "Giving up on %s, which was too slow %s" client
+            ( match during with
+            | `Handshake -> "during the TLS handshake"
+            | `Headers -> "while sending the headers of a request"
+            | `Body -> "while sending the body of a request"
+            | `Response -> "while reading a response"
+            )
+      )
+  | Httpd.Server.Refused_request {status; meth; target} ->
+      let request =
+        Request.make ~address ~port ~ssl ~filenames:(ref []) ~client_conn
+          ~body:`Empty
+          ~connection_closed:(lazy Lwt.return_unit)
+          (Http.Request.make
+             ~meth:
+               (Cohttp.Code.method_of_string (Option.value ~default:"-" meth))
+             (Option.value ~default:"" target)
+          )
+      in
+      Logs.info ~src:section (fun fmt ->
+          fmt "Request from %s rejected by httpd with %d" client status
+      );
+      Messages.accesslog
+        (Access_log.line ~bytes:0 request
+           (Response.make
+              (Cohttp.Response.make
+                 ~status:(Cohttp.Code.status_of_code status)
+                 ()
+              )
+           )
+        )
 
 let shutdown timeout =
   let process =
-    match timeout with
-    | Some f -> fun () -> Lwt_unix.sleep f
-    | None -> fun () -> Lwt.return ()
+    match timeout with Some f -> Lwt_unix.sleep f | None -> Lwt.return_unit
   in
-  ignore (Lwt.pick [process (); stop] >>= fun () -> exit 0 : unit Lwt.t)
+  ignore (process >>= fun () -> exit 0 : unit Lwt.t)
 
 (* The TLS context of a service. It requires TLS 1.2 at minimum (TLS 1.0 and
    1.1 are deprecated, RFC 8996) and lets the server choose the cipher. The
@@ -561,134 +609,30 @@ let tls_context (crt, key, password) =
   );
   Option.iter (Ssl.set_password_callback ctx) password;
   Ssl.use_certificate ctx crt key;
+  (* HTTP/2 if the client offers it. *)
+  Ssl.set_context_alpn_select_callback ctx (fun offered ->
+      List.find_opt
+        (fun protocol -> List.mem protocol offered)
+        ["h2"; "http/1.1"]
+  );
   ctx
 
-(* The socket of a connection, and the address of its client, for the
-   transports a service listens on. *)
-let socket_of_flow = function
-  | Conduit_lwt_unix.TCP {Conduit_lwt_unix.fd; ip; _} -> Some (fd, Some ip)
-  | Conduit_lwt_unix.Domain_socket {Conduit_lwt_unix.fd; _} -> Some (fd, None)
-  | Conduit_lwt_unix.Tunnel _ | Conduit_lwt_unix.Vchan _ -> None
-
-let limits () =
-  { Connection_guard.timeout = max 0 (Config.get_client_timeout ())
-  ; keepalive_timeout = max 0 (Config.get_keepalive_timeout ())
-  ; min_rate = max 0 (Config.get_min_data_rate ())
-  }
-
-let client_to_string = function
-  | Some ip -> Ipaddr.to_string ip
-  | None -> "a local client"
-
-(* A connection that exceeded its bounds is logged, and its socket shut down,
-   so that its pending reads and writes fail at once, and so does anything the
-   server would still try to send, such as a TLS close_notify. *)
-let on_expiry ~fd ~client phase =
-  Logs.info ~src:section (fun fmt ->
-      fmt "Closing the connection of %s, which timed out %s"
-        (client_to_string client)
-        ( match phase with
-        | Connection_guard.Handshake -> "during the TLS handshake"
-        | Connection_guard.Headers -> "while sending the headers of a request"
-        | Connection_guard.Idle | Connection_guard.Request ->
-            "while sending a request or reading a response"
-        | Connection_guard.Closing -> "while the connection was ending"
-        )
-  );
-  try Lwt_unix.shutdown fd Unix.SHUTDOWN_ALL
-  with Unix.Unix_error (Unix.ENOTCONN, _, _) -> ()
-
-(* The TLS session of a connection, or [None] if the handshake failed, as it
-   does for clients that are not speaking TLS, or did not complete in time. *)
-let accept_tls ~guard ctx fd =
-  Lwt.catch
-    (fun () ->
-      Connection_guard.run guard (fun () -> Lwt_ssl.ssl_accept fd ctx)
-      >|= Option.some
-    )
-    (function
-      | Connection_guard.Timed_out -> Lwt.return_none
-      | (Ssl.Accept_error _ | Unix.Unix_error _) as exn ->
-          Logs.info ~src:section (fun fmt ->
-              fmt "TLS handshake failed: %s" (Printexc.to_string exn)
-          );
-          Lwt.return_none
-      | exn -> Lwt.reraise exn
-      )
-
-(* Ends a connection: what remains of the response is sent, then [finish] is
-   run, within the bounds of the closing phase. For TLS, [finish] sends a single
-   close_notify alert: the close_notify of the client is not waited for (RFC
-   8446, section 6.1), so that a client that never sends it cannot hold the
-   connection. Nothing is sent on an expired connection, whose socket is shut
-   down. The socket itself is closed by Conduit. *)
-let end_connection ~guard oc ~finish =
-  if Connection_guard.expired guard
-  then Lwt.return_unit
-  else (
-    Connection_guard.set_phase guard Connection_guard.Closing;
-    Lwt.catch
-      (fun () -> Lwt_io.flush oc >>= fun () -> Connection_guard.run guard finish)
-      (function
-        | ( Connection_guard.Timed_out | Unix.Unix_error _ | Ssl.Write_error _
-          | Ssl.Connection_error _ | Lwt_io.Channel_closed _ ) as exn ->
-            Logs.debug ~src:section (fun fmt ->
-                fmt "Could not end a connection: %s" (Printexc.to_string exn)
-            );
-            Lwt.return_unit
-        | exn -> Lwt.reraise exn
-        )
-  )
-
-(* Serves a connection whose bytes move through [read] and [write], plain or
-   through TLS, each of them watched by [guard]. *)
-let serve_guarded ~serve ~guard flow ~read ~write ~finish =
-  let ic =
-    Lwt_io.make ~mode:Lwt_io.input ~close:Lwt.return
-      (Connection_guard.read guard read)
-  and oc =
-    Lwt_io.make ~mode:Lwt_io.output ~close:Lwt.return
-      (Connection_guard.write guard write)
-  in
-  Lwt.finalize
-    (fun () ->
-      Lwt.catch
-        (fun () -> serve ~guard flow ic oc)
-        (function
-          (* The expiry has been logged; or the connection was idle, and its
-              closing is not worth a log. *)
-          | Connection_guard.Timed_out -> Lwt.return_unit
-          (* A TLS client that went away without ending its session, as many
-              do. Logged here, since the error message of OpenSSL is read when
-              the exception is printed, and the end of the connection would
-              replace it. *)
-          | (Ssl.Read_error _ | Ssl.Write_error _) as exn ->
-              Logs.info ~src:section (fun fmt ->
-                  fmt "TLS connection error: %s" (Printexc.to_string exn)
-              );
-              Lwt.return_unit
-          | exn -> Lwt.reraise exn
-          )
-    )
-    (fun () -> end_connection ~guard oc ~finish)
-
-(* What [Cohttp_lwt_unix.Server.create] does, with its handler not exported,
-   for an exception that escapes the serving of a connection. *)
-let log_connection_error = function
-  | Unix.Unix_error (error, func, arg) ->
-      Logs.warn ~src:section (fun fmt ->
-          fmt "Client connection error %s: %s(%S)" (Unix.error_message error)
-            func arg
-      )
-  | exn ->
-      Logs.err ~src:section (fun fmt ->
-          fmt "Unhandled exception: %s" (Printexc.to_string exn)
-      )
-
-(* The number of listening sockets. Conduit stops accepting connections once
-   their number, plus one for each socket waiting to accept one, exceeds
-   <maxconnected>. *)
+(* The number of listening sockets. *)
 let services = ref 0
+
+(* The connections of all the services, which <maxconnected> bounds together.
+   Each listening socket may hold one more, accepted and waiting for its
+   place. *)
+let pool = lazy (Httpd.Server.Pool.create ~max_connections:1 ())
+
+let get_number_of_connected () =
+  if Lazy.is_val pool
+  then Httpd.Server.Pool.connections (Lazy.force pool)
+  else 0
+
+let update_pool () =
+  Httpd.Server.Pool.set_max_connections (Lazy.force pool)
+    (max 1 (Config.get_max_number_of_connections () - !services))
 
 let string_of_sockaddr = function
   | Unix.ADDR_UNIX path -> path
@@ -698,9 +642,9 @@ let string_of_sockaddr = function
       then Printf.sprintf "[%s]:%d" addr port
       else Printf.sprintf "%s:%d" addr port
 
-(* A socket listening on [sockaddr], as Conduit makes them, except that an
-   IPv6 socket accepts IPv6 connections only, whatever the default of the
-   system: [`All] listens on IPv4 with a socket of its own. *)
+(* A socket listening on [sockaddr]. An IPv6 socket accepts IPv6 connections
+   only, whatever the default of the system: [`All] listens on IPv4 with a
+   socket of its own. *)
 let listening_socket sockaddr =
   let domain = Unix.domain_of_sockaddr sockaddr in
   Lwt.wrap (fun () -> Lwt_unix.socket domain Unix.SOCK_STREAM 0) >>= fun fd ->
@@ -837,118 +781,75 @@ type listening =
   ; port : int
   ; ssl : bool
   ; tls : Ssl.context option
-  ; ctx : Conduit_lwt_unix.ctx
   ; sockets : Lwt_unix.file_descr list
   }
 
 let listen ?ssl ~address ~port () =
-  (* TLS is handled here rather than by Conduit, so that the handshake and the
-     closing of a session are in the hands of the server. Its context is made
-     first: if it fails, no socket is left listening without being served. *)
+  (* The TLS context is made first: if it fails, no socket is left listening
+     without being served. *)
   let tls =
     match address, ssl with
     | `Unix _, _ | _, None -> None
     | _, Some ssl -> Some (tls_context ssl)
   in
-  Conduit_lwt_unix.init () >>= fun ctx ->
   listening_sockets address port >|= fun sockets ->
   services := !services + List.length sockets;
-  Connection_guard.set_capacity
-    (Config.get_max_number_of_connections () - !services + 1);
-  Connection_guard.start ();
-  {address; port; ssl = Option.is_some ssl; tls; ctx; sockets}
+  update_pool ();
+  {address; port; ssl = Option.is_some ssl; tls; sockets}
 
-let serve {address; port; ssl; tls; ctx; sockets} ~connector =
-  (* We catch the INET_ADDR of the server *)
-  let callback = handler ~ssl ~address ~port ~connector in
-  let serve ~guard flow ic oc =
-    let spec =
-      Cohttp_lwt_unix.Server.make_expert ~conn_closed
-        ~callback:(callback ~guard) ()
-    in
-    Cohttp_lwt_unix.Server.callback spec flow
-      (Cohttp_lwt_unix.Private.Input_channel.create ic)
-      oc
+(* The settings of httpd, from the current configuration. *)
+let httpd_config () =
+  let timeout seconds =
+    if seconds <= 0 then infinity else float_of_int seconds
   in
-  let serve_socket ~guard flow fd =
-    match tls with
-    | None ->
-        serve_guarded ~serve ~guard flow ~read:(Lwt_bytes.read fd)
-          ~write:(Lwt_bytes.write fd) ~finish:Lwt.return
-    | Some tls -> (
-        accept_tls ~guard tls fd >>= function
-        | None -> Lwt.return_unit
-        | Some sock ->
-            Connection_guard.set_phase guard Connection_guard.Headers;
-            serve_guarded ~serve ~guard flow ~read:(Lwt_ssl.read_bytes sock)
-              ~write:(Lwt_ssl.write_bytes sock) ~finish:(fun () ->
-                Lwt_ssl.close_notify sock >|= fun (_ : bool) -> ()
-            )
-      )
+  let client_timeout = timeout (Config.get_client_timeout ()) in
+  { Httpd.Server.default_config with
+    header_timeout = client_timeout
+  ; read_timeout = client_timeout
+  ; write_timeout = client_timeout
+  ; idle_timeout = timeout (Config.get_keepalive_timeout ())
+  ; min_data_rate = max 0 (Config.get_min_data_rate ())
+  ; (* Looking up a header takes a time proportional to their number. *)
+    max_headers = 64 * 1024
+  ; (* The memory that the unread bodies of a connection can take over HTTP/2:
+       <maxconnected> is 10000 by default. *)
+    stream_window = 256 * 1024
+  ; connection_window = 1024 * 1024
+  }
+
+(* Called for each new connection, before its TLS handshake. *)
+let on_connection peer =
+  let client =
+    match peer with
+    | Some (Unix.ADDR_INET (ip, _)) -> Some (Ipaddr_unix.of_inet_addr ip)
+    | Some (Unix.ADDR_UNIX _) | None -> None
   in
-  (* Serve each connection here rather than through
-     [Cohttp_lwt_unix.Server.create], which does nothing more, so that its
-     reads and writes can be watched. The channels made by Conduit are not
-     used; Conduit closes the socket once the connection ends. *)
-  let on_connection flow _ic _oc =
-    match socket_of_flow flow with
-    | None ->
-        Logs.err ~src:section (fun fmt -> fmt "Unsupported kind of connection");
-        Lwt.return_unit
-    | Some (fd, client) ->
-        let limit = Config.get_max_connections_per_address () in
-        if
-          not
-            (Option.fold ~none:true
-               ~some:(Connection_guard.Per_address.acquire ~limit)
-               client
-            )
-        then (
-          Logs.info ~src:section (fun fmt ->
-              fmt
-                "Refusing a connection from %s, which already has %d (see \
-                 <maxconnectionsperaddress>)"
-                (client_to_string client) limit
-          );
-          Lwt.return_unit
-        )
-        else
-          (* The address is released whatever happens from now on, even
-             if watching the connection fails. *)
-          Lwt.finalize
-            (fun () ->
-              let guard =
-                Connection_guard.create (limits ())
-                  ( match tls with
-                  | Some _ -> Connection_guard.Handshake
-                  | None -> Connection_guard.Headers
-                  )
-                  ~on_expiry:(on_expiry ~fd ~client)
-              in
-              Lwt.finalize
-                (fun () -> serve_socket ~guard flow fd)
-                (fun () ->
-                  Connection_guard.release guard;
-                  Lwt.return_unit
-                )
-            )
-            (fun () ->
-              Option.iter Connection_guard.Per_address.release client;
-              Lwt.return_unit
-            )
+  let limit = Config.get_max_connections_per_address () in
+  match client with
+  | Some ip when not (Per_address.acquire ~limit ip) ->
+      Logs.info ~src:section (fun fmt ->
+          fmt
+            "Refusing a connection from %s, which already has %d (see \
+             <maxconnectionsperaddress>)"
+            (Ipaddr.to_string ip) limit
+      );
+      Httpd.Server.Refuse
+  | _ ->
+      Httpd.Server.admit
+        ~on_close:(fun () -> Option.iter Per_address.release client)
+        ()
+
+let serve {address; port; ssl; tls; sockets} ~connector =
+  let server =
+    (* The configuration may be reloaded: each connection uses the settings of
+       the time when it is accepted. *)
+    Http_server.create ?context:tls ~config:(httpd_config ())
+      ~current_config:httpd_config ~pool:(Lazy.force pool) ~on_error
+      ~on_refused:(on_refused ~ssl ~address ~port)
+      ~on_connection
+      (handler ~ssl ~address ~port ~connector)
   in
-  (* Conduit serves a listening socket the same way whatever its domain: it
-     tells a Unix-domain client by its address. *)
-  Lwt.join
-    (List.map
-       (fun fd ->
-         Conduit_lwt_unix.serve ~stop ~on_exn:log_connection_error ~ctx
-           ~mode:(`TCP (`Socket fd))
-           on_connection
-       )
-       sockets
-    )
-  >>= fun () -> Lwt.return (Lwt.wakeup stop_wakener ())
+  Lwt.join (List.map (Http_server.listen server) sockets)
 
 let service ?ssl ~address ~port ~connector () =
   listen ?ssl ~address ~port () >>= serve ~connector

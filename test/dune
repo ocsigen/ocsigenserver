@@ -43,8 +43,8 @@
  (deps command-pipe/test.exe))
 
 (cram
- (applies_to connection-guard)
- (deps connection-guard/test.exe))
+ (applies_to per-address)
+ (deps per-address/test.exe))
 
 (cram
  (applies_to content-type)
@@ -89,6 +89,10 @@
 (cram
  (applies_to parseconfig)
  (deps parseconfig/test.exe))
+
+(cram
+ (applies_to reload)
+ (deps client-timeout/client.exe))
 
 (cram
  (applies_to reload-settings)

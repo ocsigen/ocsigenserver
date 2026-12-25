@@ -135,27 +135,26 @@ which the grammar does not allow (section 14.1.1), is tolerated.
   content-length: 2
   el
 
-Unsatisfiable ranges give 416 with the length of the file (section 15.5.17).
-An invalid range, with its last position before the first one (section
-14.1.1), gets 416 too: a server may ignore or reject it (section 14.2).
+Unsatisfiable ranges give 416 with the length of the file (section 15.5.17),
+even with a first position too large to be represented.
 
   $ range bytes=6-
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
   $ range bytes=-0
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
-  $ range bytes=3-1
-  HTTP/1.1 416 Requested Range Not Satisfiable
+  $ range bytes=99999999999999999999-
+  HTTP/1.1 416 Range Not Satisfiable
   content-range: bytes */6
   content-length: 0
 
 A server may ignore the Range header field (section 14.2). The whole file is
 served for several ranges (only single ranges are supported), however many
-there are, for an unknown unit, for invalid syntax, and for a first position
-too large to be represented.
+there are, for an unknown unit, for invalid syntax, and for a last position
+before the first one, which is invalid too (section 14.1.1).
 
   $ range bytes=0-0,2-2
   HTTP/1.1 200 OK
@@ -173,7 +172,7 @@ too large to be represented.
   HTTP/1.1 200 OK
   content-length: 6
   hello
-  $ range bytes=99999999999999999999-
+  $ range bytes=3-1
   HTTP/1.1 200 OK
   content-length: 6
   hello

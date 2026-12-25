@@ -38,6 +38,9 @@ module Body : sig
   val write : t -> (string -> unit Lwt.t) -> unit Lwt.t
   val transfer_encoding : t -> Cohttp.Transfer.encoding
 
+  val to_string_opt : t -> string option
+  (** The whole body, if it was made by {!of_string}. *)
+
   val release : t -> unit Lwt.t
   (** [release body] frees the resources of [body], which will not be
       written. A failure is logged, not raised. *)
@@ -92,7 +95,7 @@ val respond_file :
     (with the weak comparison) or [If-Modified-Since] (ignored if its date is
     in the future) is false, the response is [304 Not Modified] with an empty
     body. [if_match] and [if_none_match] are given as the lines of the header
-    field (see {!Ocsigen_http.Header.Entity_tag.parse_list}). Pass the
+    field. Pass the
     conditional headers only for a GET or HEAD request whose response is a
     success: for other methods, a false [If-None-Match] calls for 412 rather
     than 304, and the preconditions do not apply to an error page (RFC 9110
@@ -130,21 +133,21 @@ val sends_body : meth:Cohttp.Code.meth -> t -> bool
     method [meth], carries a body: never for [HEAD], nor with a 1xx, 204 or 304
     status (RFC 9110 6.4.1, 9.3.2). *)
 
-val to_response_expert :
+val to_wire :
      meth:Cohttp.Code.meth
   -> version:Cohttp.Code.version
   -> t
-  -> Cohttp.Response.t * ('ic -> Lwt_io.output_channel -> unit Lwt.t)
-(** Response for [Cohttp_lwt_unix.Server.make_expert], to a request with method
-    [meth] and HTTP version [version]. Set cookie headers, and the framing
-    headers from the body. The body is written only if {!sends_body}: the
-    response to [HEAD] has the headers of the response to [GET], without its
-    body. Otherwise the body is released ({!Body.release}). A body of unknown
-    length is sent chunked to an HTTP/1.1 client. To an HTTP/1.0 client,
-    which does not know the chunked coding (RFC 9112 6.1), a body of unknown
-    length or a chunked one goes out without framing headers and, unless the
-    request is [HEAD], with [Connection: close]: the end of the connection is
-    the end of the body. *)
+  -> Cohttp.Response.t * ((string -> unit Lwt.t) -> unit Lwt.t)
+(** What the server sends in answer to a request with method [meth] and HTTP
+    version [version]: the response, with its cookies and the framing headers of
+    its body, and a function that writes the content of the body, unframed. The
+    body is written only if {!sends_body}: the response to [HEAD] has the
+    headers of the response to [GET], without its body. Otherwise the function
+    releases the body ({!Body.release}). A body of unknown length is sent
+    chunked to an HTTP/1.1 client. To an HTTP/1.0 client, which does not know
+    the chunked coding (RFC 9112 6.1), a body of unknown length or a chunked one
+    goes out without framing headers and, unless the request is [HEAD], with
+    [Connection: close]: the end of the connection is the end of the body. *)
 
 val response : t -> Cohttp.Response.t
 (** Raw response without cookie headers set. *)

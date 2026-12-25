@@ -4,7 +4,7 @@ produced, or a body that keeps coming fast enough, is not cut. The bounds of the
 test server are small (see ../client-timeout/server.ml): a timeout of 2
 seconds, a keep-alive timeout of 3 seconds and a minimum data rate of 2 bytes
 per second. A second server, the limit server, accepts 4 connections per
-address, and a third, the pool server, is full at 4 connections.
+address, and a third, the pool server, serves 3 connections at once.
 ../client-timeout/client.ml runs the scenarios, and finds the ports of the
 servers in the environment.
 
@@ -42,6 +42,12 @@ pool server, which share it and run one after the other.
   >     keep-alive-among-options http-1.0 http-1.0-keep-alive; do
   >    scenario $s &
   >  done
+  >  (printf abc; sleep 6) |
+  >    curl -sk --http2 -T - -X POST https://127.0.0.1:$TLS_PORT/length \
+  >      >http2-stalled-body.out 2>&1 || echo "no response" \
+  >      >>http2-stalled-body.out &
+  >  curl -sk --http2 -w ', HTTP/%{http_version}\n' \
+  >    https://127.0.0.1:$TLS_PORT/slow >http2-slow-response.out 2>&1 &
   >  (for s in pool-idle pool-silent pool-handshake pool-busy; do
   >     scenario $s; done) &
   >  wait)
@@ -98,6 +104,14 @@ as well.
 
   $ cat drip-body.out
   closed by the server before the end of the body, without answering
+
+Over HTTP/2, a body that stops coming ends its request alone, with an error for
+its stream. A response that takes long to be produced is not cut either.
+
+  $ cat http2-stalled-body.out
+  no response
+  $ cat http2-slow-response.out
+  slow response, HTTP/2
 
 A client that stops reading a large response does not hold the connection
 either: the server cuts it.

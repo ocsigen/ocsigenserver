@@ -9,7 +9,11 @@
   (names open_files_stubs))
  (libraries
   xml-light
-  cohttp-lwt-unix
+  cohttp-lwt
+  navette-httpd
+  navette-kit
+  navette-lwt-ssl.httpd
+  ipaddr.unix
   lwt_ssl
   ssl
   http

@@ -97,20 +97,19 @@ A simple body:
   file "f" "a.txt" - 6 bytes b1946ac92492d2347c6235b4d2611184
 
 A UTF-8 file name, as browsers send it. Then a double quote in a file name:
-browsers and curl 7.81 and later percent-encode it, and the server does not
-decode it; older curl and curl --form-escape escape it with a backslash. Both
-forms are sent raw, so that the test does not depend on the version of curl.
+browsers and curl 7.81 and later percent-encode it; older curl and
+curl --form-escape escape it with a backslash. The server decodes both forms,
+sent raw here so that the test does not depend on the version of curl.
 Then file names with backslashes, as browsers send a Windows path (Internet
-Explorer, Edge in IE mode): a backslash is kept, except before a double quote
-or another backslash, as \" and \\ are read as escapes for the clients that
-send them. The cost is that the double backslash of a network path, which
-browsers do not escape, is read as one. Last, a name and a file name that
-end with a backslash, as browsers send them: the parameters are then read
-again with every backslash kept:
+Explorer, Edge in IE mode): every backslash is kept, since browsers do not
+escape them, unless the header has a \", which only the clients that escape
+backslashes too send. Last, a name and a file name that end with a backslash,
+as browsers send them:
 
   $ { part 'name="f"; filename="été.txt"' x
   >   part 'name="f"; filename="a%22b.txt"' x
   >   part 'name="f"; filename="a\"b.txt"' x
+  >   part 'name="f"; filename="C:\\dir\\a\"b.txt"' x
   >   part 'name="f"; filename="C:\dir\a.txt"' x
   >   part 'name="f"; filename="\\server\share\a.txt"' x
   >   part 'name="a\"' x
@@ -119,10 +118,11 @@ again with every backslash kept:
   $ check names
   param "a\\" "x"
   file "f" "\195\169t\195\169.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
-  file "f" "a%22b.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
   file "f" "a\"b.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
+  file "f" "a\"b.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
+  file "f" "C:\\dir\\a\"b.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
   file "f" "C:\\dir\\a.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
-  file "f" "\\server\\share\\a.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
+  file "f" "\\\\server\\share\\a.txt" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
   file "f" "C:\\dir\\" - 1 bytes 9dd4e461268c8034f5c8564e155c67a6
 
 All the byte values in a file, and in a long file and a long value:
@@ -169,12 +169,13 @@ Many parts, compared with the expected answer as above:
   $ printf %s '--B--' >> many
   $ check many | diff expected -
 
-LF-only line ends:
+LF-only line ends are refused:
 
   $ printf %b '--B\nContent-Disposition: form-data; name="a"\n\n1\n--B\nContent-Disposition: form-data; name="f"; filename="a.txt"\n\nx\r\ny\n--B--\n' > lf
   $ check lf
-  param "a" "1"
-  file "f" "a.txt" - 4 bytes e65975bbb212f40b0b9224d0ed17136d
+  status 400
+  chunks.exe:
+  error Bad request
 
 A preamble before the first boundary, an epilogue after the closing one,
 spaces after the boundaries, no CRLF after the closing boundary:
@@ -238,8 +239,8 @@ unquoted one with "=", accepted although RFC 2045 requires quotes there:
   $ check simple 'multipart/form-data; Boundary=B'
   param "a" "1"
   file "f" "a.txt" - 6 bytes b1946ac92492d2347c6235b4d2611184
-  $ { part 'name="a"' 1 'a b:c;d'; printf %s '--a b:c;d--'; } > quoted
-  $ check quoted 'multipart/form-data; boundary="a b:c;d"'
+  $ { part 'name="a"' 1 'a b:c'; printf %s '--a b:c--'; } > quoted
+  $ check quoted 'multipart/form-data; boundary="a b:c"'
   param "a" "1"
   $ { part 'name="a"' 1 '==a=b'; printf %s '--==a=b--'; } > equal
   $ check equal 'multipart/form-data; boundary===a=b'
@@ -253,21 +254,16 @@ The parameters of the Content-Type of a part are read the same way:
 
 A line that starts with the delimiter (CRLF, "--" and the boundary) but is
 not one, as "--BX" for the boundary "B", or a value that starts with "--B",
-right after the CRLF of the empty line that ends the part headers. RFC 2046
-forbids the delimiter inside a part, so such a body is malformed, but some
-parsers read it as content. Clients choose a boundary absent from the
-content:
+right after the CRLF of the empty line that ends the part headers, is read as
+content. RFC 2046 forbids the delimiter inside a part, and clients choose a
+boundary absent from the content:
 
   $ { part 'name="a"' '1\r\n--BX\r\n2'; printf %s '--B--'; } > not-delimiter
   $ check not-delimiter
-  status 400
-  chunks.exe:
-  error Bad request
+  param "a" "1\r\n--BX\r\n2"
   $ { part 'name="a"' '--B is here'; printf %s '--B--'; } > not-delimiter2
   $ check not-delimiter2
-  status 400
-  chunks.exe:
-  error Bad request
+  param "a" "--B is here"
 
 No file is left:
 

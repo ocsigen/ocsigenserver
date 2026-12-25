@@ -89,8 +89,8 @@ invite such requests:
   HTTP/1.1 404 Not Found
   content-type: text/html; charset=utf-8
   server: Ocsigen
-  content-length: 11
   connection: keep-alive
+  content-length: 11
   
 
 Directory listings leave the hidden files out, except /.well-known/:

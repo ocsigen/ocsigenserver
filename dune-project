@@ -22,8 +22,8 @@
   conf-zlib
   conf-zstd
   (conf-libev (<> :os win32))
-  (cohttp-lwt-unix (>= 6.0))
-  conduit-lwt-unix
+  (cohttp (>= 6.0))
+  (cohttp-lwt (>= 6.0))
   http
   cryptokit
   (ipaddr (>= 2.1))
@@ -31,6 +31,10 @@
   lwt_react
   lwt_ssl
   magic-mime
+  navette-httpc
+  navette-httpd
+  navette-kit
+  navette-lwt-ssl
   ocamlfind
   (re (>= 1.11))
   react

@@ -5,10 +5,10 @@
    POOL_TLS_PORT for the pool server.
 
    The only timings the output depends on are generous: a connection counts as
-   closed in time when the server closes it no earlier than half a second
-   before its bound, and no later than 3.5 seconds after (the server checks its
-   bounds once a second). A read never waits more than 10 seconds, so that a
-   server that does not close shows as such instead of hanging the test. *)
+   closed in time when the server closes it no earlier than half a second before
+   its bound, and no later than 3.5 seconds after. A read never waits more than
+   10 seconds, so that a server that does not close shows as such instead of
+   hanging the test. *)
 
 type event = Data of string | Ended
 
@@ -318,7 +318,7 @@ let abrupt conn =
   print_response conn;
   Unix.close conn.fd
 
-(* The pool server is full at 4 connections (see server.ml). Four connections
+(* The pool server serves 3 connections at once (see server.ml). Four connections
    that their client does not use, opened by [open_unused], then a fifth,
    opened by [open_fifth]: the fifth is answered, the server having closed the
    oldest unused connections to make room, one when the fourth came, one when

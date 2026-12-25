@@ -5,19 +5,19 @@ Request line and header fields (RFC 9112 sections 2 to 5, RFC 9110 section
   $ start_server
   $ send () { rawhttp send --port "$PORT" --idle 0.5 --status; }
 
-Empty lines before a request are ignored (RFC 9112 section 2.2), as after a
+An empty line before a request is ignored (RFC 9112 section 2.2), as after a
 POST body followed by an extra line end: the request is a GET, as the access
-log shows.
+log shows. Several empty lines are refused.
 
   $ printf '\r\n\r\nGET /hello.txt HTTP/1.1\r\nHost: x\r\n\r\n' | send
-  HTTP/1.1 200 OK
-  [idle]
+  HTTP/1.1 400 Bad Request
+  [closed]
   $ printf 'POST /index.html HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nab\r\nGET /hello.txt HTTP/1.1\r\nHost: x\r\n\r\n' |
   >   rawhttp send --port "$PORT" --idle 0.5 --settle 0.5 | grep -o 'HTTP/1\.1 [0-9]*'
   HTTP/1.1 405
   HTTP/1.1 200
   $ grep -c '"GET /hello.txt HTTP/1.1" 200' log/access.log
-  2
+  1
 
 A HEAD request after an empty line is answered without content.
 
@@ -30,8 +30,8 @@ A HEAD request after an empty line is answered without content.
   x-frame-options: SAMEORIGIN
   referrer-policy: strict-origin-when-cross-origin
   server: Ocsigen
-  content-length: 6
   connection: keep-alive
+  content-length: 6
   
   [idle]
 
@@ -57,8 +57,8 @@ methods without content, as for the default health check of HAProxy (RFC
   x-frame-options: SAMEORIGIN
   referrer-policy: strict-origin-when-cross-origin
   server: Ocsigen
-  content-length: 0
   connection: close
+  content-length: 0
   
   [closed]
 
@@ -71,8 +71,8 @@ methods without content, as for the default health check of HAProxy (RFC
   x-frame-options: SAMEORIGIN
   referrer-policy: strict-origin-when-cross-origin
   server: Ocsigen
-  content-length: 25
   connection: keep-alive
+  content-length: 25
   
   Error: Method Not Allowed
   [idle]
@@ -105,8 +105,8 @@ list of the methods of static files and Eliom services (RFC 9110 section
   HTTP/1.1 200 OK
   allow: GET, HEAD, POST, PUT, DELETE, OPTIONS
   server: Ocsigen
-  content-length: 0
   connection: keep-alive
+  content-length: 0
   
   [idle]
 

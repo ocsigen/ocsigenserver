@@ -224,7 +224,11 @@ let respond_dir ~hidden relpath dname :
         )
     )
     (function
-      | Unix.Unix_error _ -> Cohttp_lwt_unix.Server.respond_not_found ()
+      | Unix.Unix_error _ ->
+          Lwt.return
+            ( Cohttp.Response.make ~status:`Not_found ()
+            , Cohttp_lwt.Body.of_string "Not found"
+            )
       | exn -> Lwt.fail exn
       )
 

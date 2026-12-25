@@ -10,6 +10,7 @@ module Body = struct
     { write : (string -> unit Lwt.t) -> unit Lwt.t
     ; encoding : Transfer.encoding
     ; release : unit -> unit Lwt.t
+    ; text : string option (* The whole body, when it is known *)
     }
 
   (* The body is dropped whatever happens: whoever drops it can do nothing
@@ -32,12 +33,18 @@ module Body = struct
           let released = lazy (release_logging_failure release) in
           fun () -> Lazy.force released
     in
-    {write; encoding; release}
+    {write; encoding; release; text = None}
 
   let empty = make (Fixed 0L) (fun _write -> Lwt.return_unit)
 
   let of_string s =
-    make (Transfer.Fixed (Int64.of_int (String.length s))) (fun write -> write s)
+    { (make
+         (Transfer.Fixed (Int64.of_int (String.length s)))
+         (fun write -> write s)
+      )
+      with
+      text = Some s
+    }
 
   let of_cohttp ?release ~encoding body =
     let release =
@@ -50,6 +57,7 @@ module Body = struct
   let write {write; _} = write
   let transfer_encoding {encoding; _} = encoding
   let release {release; _} = release ()
+  let to_string_opt {text; _} = text
 end
 
 type t =
@@ -96,44 +104,27 @@ let respond_not_found ?uri () =
   respond_string ~status:`Not_found ~body ()
 
 (* Weak entity-tag built from the file's modification time and size. *)
-let weak_etag ~mtime ~size =
-  Ocsigen_http.Header.Entity_tag.make ~weak:true
-    (Printf.sprintf "%x-%x" mtime size)
+let weak_etag ~mtime ~size = Printf.sprintf "W/\"%x-%x\"" mtime size
 
-(* Does the [If-Match] or [If-None-Match] header field written on the lines
-   [values] match [etag], with the comparison [equal]? *)
-let etag_matches ~equal values etag =
-  match Ocsigen_http.Header.Entity_tag.parse_list values with
-  | `Any -> true
-  | `Tags tags -> List.exists (equal etag) tags
-
-(* Parse a single byte-range request against the total [size] (RFC 9110 14).
-   Returns the inclusive bounds [`Range (first, last)], [`Full] when there is no
-   usable single range (absent, malformed or multi-range), or [`Unsatisfiable]. *)
-let parse_range size value =
-  match String.split_on_char '=' (String.trim value) with
-  | ["bytes"; spec] when not (String.contains spec ',') -> (
-    match String.split_on_char '-' (String.trim spec) with
-    | [first; last] -> (
-        let parse s =
-          let s = String.trim s in
-          if String.equal s "" then None else int_of_string_opt s
-        in
-        match parse first, parse last with
-        | None, None -> `Full
-        | Some first, None ->
-            if first < size then `Range (first, size - 1) else `Unsatisfiable
-        | None, Some suffix ->
-            if suffix <= 0 || size = 0
-            then `Unsatisfiable
-            else `Range (max 0 (size - suffix), size - 1)
-        | Some first, Some last ->
-            let last = min last (size - 1) in
-            if first <= last then `Range (first, last) else `Unsatisfiable
-      )
-    | _ -> `Full
-  )
-  | _ -> `Full
+(* The [length] bytes of the file from [first] on, or [None] if it has become
+   shorter. *)
+let read_part fname ~first ~length =
+  let* fd = Lwt_unix.openfile fname [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+  Lwt.finalize
+    (fun () ->
+      let buf = Bytes.create length in
+      let rec read pos =
+        if pos = length
+        then Lwt.return_some (Bytes.unsafe_to_string buf)
+        else
+          let* n =
+            Lwt_unix.pread fd buf ~file_offset:(first + pos) pos (length - pos)
+          in
+          if n = 0 then Lwt.return_none else read (pos + n)
+      in
+      read 0
+    )
+    (fun () -> Lwt_unix.close fd)
 
 let respond_file
     ?headers
@@ -162,165 +153,159 @@ let respond_file
             8.8). *)
         let add_validators h =
           Http.Header.add
-            (Http.Header.add h "etag"
-               (Ocsigen_http.Header.Entity_tag.to_string etag)
-            )
+            (Http.Header.add h "etag" etag)
             "last-modified" last_modified
         in
         let headers = Option.value headers ~default:(Http.Header.init ()) in
-        (* A date that is not valid is ignored (RFC 9110 13.1.3 and
-            13.1.4). *)
-        let date field = Option.bind field Ocsigen_http.Header.Date.parse in
-        (* The file is not modified since a date when its Last-Modified
-            date, in whole seconds, is not after it. *)
-        let not_modified_since since = Float.trunc s.Unix.st_mtime <= since in
-        (* [If-Match], or else [If-Unmodified-Since], is evaluated first
-            (RFC 9110 13.2.2). [If-Match] uses the strong comparison, which
-            the weak entity-tag never passes: only "*" matches. *)
-        let precondition_failed =
-          match if_match with
-          | Some im ->
-              not
-                (etag_matches ~equal:Ocsigen_http.Header.Entity_tag.strong_equal
-                   im etag
-                )
-          | None -> (
-            match date if_unmodified_since with
-            | Some since -> not (not_modified_since since)
-            | None -> false
-          )
-        in
-        (* [If-None-Match] takes precedence over [If-Modified-Since]
-            (RFC 9110 13.1.3). A date later than now is ignored, as Apache
-            does: the file may change before that date, and the client would
-            keep its stale copy. *)
-        let not_modified =
-          match if_none_match with
-          | Some inm ->
-              etag_matches ~equal:Ocsigen_http.Header.Entity_tag.weak_equal inm
-                etag
-          | None -> (
-            match date if_modified_since with
-            | Some since when since <= Unix.gettimeofday () ->
-                not_modified_since since
-            | Some _ | None -> false
-          )
-        in
-        if precondition_failed
-        then Lwt.return (respond ~headers ~status:`Precondition_failed ())
-        else if not_modified
-        then
-          Lwt.return
-            (respond ~headers:(add_validators headers) ~status:`Not_modified ())
-        else
-          (* A [Range] request is honoured only if [If-Range] (when present)
-              matches the current validators. It calls for a strong comparison
-              (RFC 9110 13.1.5): our entity-tag is weak, so it never matches,
-              and the date matches only when Last-Modified is a strong
-              validator, at least one second older than now (RFC 9110
-              8.8.2.2): the file may have changed again within that second. *)
-          let if_range_ok =
-            match if_range with
-            | None -> true
-            | Some v ->
-                String.equal (String.trim v) last_modified
-                && Unix.gettimeofday () -. s.Unix.st_mtime >= 1.
-          in
-          let range =
+        (* The conditions of the request, for navette. *)
+        let conditions =
+          let field name = List.map (fun value -> name, value) in
+          let option name value = field name (Option.to_list value) in
+          field "if-match" (Option.value if_match ~default:[])
+          @ field "if-none-match" (Option.value if_none_match ~default:[])
+          @ option "if-unmodified-since" if_unmodified_since
+          @ option "if-modified-since"
+              (* A date later than now is ignored, as Apache does: the file may
+                 change before that date, and the client would keep its stale
+                 copy. *)
+              (Option.bind if_modified_since (fun value ->
+                   match Navette_kit.Date.parse value with
+                   | Some date when date <= Unix.gettimeofday () -> Some value
+                   | Some _ | None -> None
+               )
+              )
+          @ option "range" range @ option "if-range" if_range
+        and mtime = Float.trunc s.Unix.st_mtime in
+        match
+          Navette_kit.Conditional.check ~etag ~last_modified:mtime `GET
+            conditions
+        with
+        | `Precondition_failed ->
+            Lwt.return (respond ~headers ~status:`Precondition_failed ())
+        | `Not_modified ->
+            Lwt.return
+              (respond ~headers:(add_validators headers) ~status:`Not_modified
+                 ()
+              )
+        | `Proceed -> (
+            let length = Int64.of_int size in
+            let range =
+              (* The date is a strong validator, as If-Range needs, only when it
+               is at least one second old (RFC 9110 8.8.2.2): the file may have
+               changed again within that second. *)
+              let last_modified =
+                if Unix.gettimeofday () -. s.Unix.st_mtime >= 1.
+                then Some mtime
+                else None
+              in
+              Navette_kit.Range.of_request ~etag ?last_modified ~length `GET
+                conditions
+            in
+            let add_common h =
+              add_validators (Http.Header.add h "accept-ranges" "bytes")
+            in
             match range with
-            | Some r when if_range_ok -> parse_range size r
-            | _ -> `Full
-          in
-          let add_common h =
-            add_validators (Http.Header.add h "accept-ranges" "bytes")
-          in
-          match range with
-          | `Unsatisfiable ->
-              let headers =
-                Http.Header.add (add_common headers) "content-range"
-                  (Printf.sprintf "bytes */%d" size)
-              in
-              Lwt.return
-                (respond ~headers ~status:`Requested_range_not_satisfiable ())
-          | (`Full | `Range _) as range ->
-              let first, length, status, add_content_range =
-                match range with
-                | `Full -> 0, size, status, fun h -> h
-                | `Range (first, last) ->
-                    ( first
-                    , last - first + 1
-                    , `Partial_content
-                    , fun h ->
-                        Http.Header.add h "content-range"
-                          (Printf.sprintf "bytes %d-%d/%d" first last size) )
-              in
-              let count = 16384 in
-              let* ic =
-                Lwt_io.open_file ~buffer:(Lwt_bytes.create count)
-                  ~mode:Lwt_io.input fname
-              in
-              let encoding = Http.Transfer.Fixed (Int64.of_int length) in
-              let close () =
-                Lwt.catch
-                  (fun () -> Lwt_io.close ic)
-                  (fun e ->
-                    Logs.warn (fun f ->
-                        f "Closing channel failed: %s" (Printexc.to_string e)
-                    );
-                    Lwt.return_unit
-                  )
-              in
-              let stream write =
-                let send () =
-                  let* () =
-                    if first = 0
-                    then Lwt.return_unit
-                    else Lwt_io.set_position ic (Int64.of_int first)
+            | `Unsatisfiable ->
+                let headers =
+                  Http.Header.add (add_common headers) "content-range"
+                    (Navette_kit.Range.unsatisfiable ~length)
+                in
+                Lwt.return
+                  (respond ~headers ~status:`Requested_range_not_satisfiable ())
+            | (`Full | `Partial _) as range ->
+                let first, length, status, add_content_range =
+                  match range with
+                  | `Full -> 0, size, status, fun h -> h
+                  | `Partial range ->
+                      ( Int64.to_int range.Navette_kit.Range.first
+                      , Int64.to_int (Navette_kit.Range.length range)
+                      , `Partial_content
+                      , fun h ->
+                          Http.Header.add h "content-range"
+                            (Navette_kit.Range.content_range ~length range) )
+                in
+                let count = 16384 in
+                let stream_part () =
+                  let* ic =
+                    Lwt_io.open_file ~buffer:(Lwt_bytes.create count)
+                      ~mode:Lwt_io.input fname
                   in
-                  let remaining = ref length in
-                  let rec cat_loop () =
-                    if !remaining <= 0
-                    then Lwt.return_unit
-                    else
-                      let* buf = Lwt_io.read ~count:(min count !remaining) ic in
-                      if String.equal buf ""
-                      then Lwt.return_unit
-                      else (
-                        remaining := !remaining - String.length buf;
-                        let* () = write buf in
-                        cat_loop ()
+                  let encoding = Http.Transfer.Fixed (Int64.of_int length) in
+                  let close () =
+                    Lwt.catch
+                      (fun () -> Lwt_io.close ic)
+                      (fun e ->
+                        Logs.warn (fun f ->
+                            f "Closing channel failed: %s" (Printexc.to_string e)
+                        );
+                        Lwt.return_unit
                       )
                   in
-                  cat_loop ()
+                  let stream write =
+                    let send () =
+                      let* () =
+                        if first = 0
+                        then Lwt.return_unit
+                        else Lwt_io.set_position ic (Int64.of_int first)
+                      in
+                      let remaining = ref length in
+                      let rec cat_loop () =
+                        if !remaining <= 0
+                        then Lwt.return_unit
+                        else
+                          let* buf =
+                            Lwt_io.read ~count:(min count !remaining) ic
+                          in
+                          if String.equal buf ""
+                          then Lwt.return_unit
+                          else (
+                            remaining := !remaining - String.length buf;
+                            let* () = write buf in
+                            cat_loop ()
+                          )
+                      in
+                      cat_loop ()
+                    in
+                    let* () =
+                      Lwt.catch send (fun exn ->
+                          Logs.warn (fun m ->
+                              m "Error resolving file %s (%s)" fname
+                                (Printexc.to_string exn)
+                          );
+                          Lwt.return_unit
+                      )
+                    in
+                    close ()
+                  in
+                  (* Without its body, as for HEAD, the response still closes the
+                    file. *)
+                  Lwt.return (Body.make ~release:close encoding stream)
                 in
-                let* () =
-                  Lwt.catch send (fun exn ->
-                      Logs.warn (fun m ->
-                          m "Error resolving file %s (%s)" fname
-                            (Printexc.to_string exn)
-                      );
-                      Lwt.return_unit
-                  )
+                let* body =
+                  if length > count
+                  then stream_part ()
+                  else
+                    (* Cheaper than a stream. *)
+                    let* part = read_part fname ~first ~length in
+                    match part with
+                    | Some part -> Lwt.return (Body.of_string part)
+                    | None -> stream_part ()
                 in
-                close ()
-              in
-              (* Without its body, as for HEAD, the response still closes the
-                  file. *)
-              let body = Body.make ~release:close encoding stream in
-              let mime_type =
-                match content_type with
-                | Some content_type -> content_type
-                | None -> Magic_mime.lookup (Filename.basename fname)
-              in
-              let headers =
-                add_content_range
-                  (add_common
-                     (Http.Header.add_unless_exists headers "content-type"
-                        mime_type
-                     )
-                  )
-              in
-              Lwt.return (respond ~headers ~status ~body ())
+                let mime_type =
+                  match content_type with
+                  | Some content_type -> content_type
+                  | None -> Magic_mime.lookup (Filename.basename fname)
+                in
+                let headers =
+                  add_content_range
+                    (add_common
+                       (Http.Header.add_unless_exists headers "content-type"
+                          mime_type
+                       )
+                    )
+                in
+                Lwt.return (respond ~headers ~status ~body ())
+          )
     )
     (function
       | Unix.Unix_error (Unix.ENOENT, _, _) | Isnt_a_file ->
@@ -370,7 +355,7 @@ let make_cookies_headers path t hds =
     )
     t hds
 
-(* The framing that [headers] announce must be the one [to_response_expert]
+(* The framing that [headers] announce must be the one the server
    writes, that of the body. [Header.add_transfer_encoding] trusts the headers
    instead: it infers a fixed length from a Content-Range alone, so a chunked
    body with a Content-Range went out with neither chunking nor a length. The
@@ -429,20 +414,7 @@ let wire_encoding ~version {a_body; _} =
       Transfer.Unknown
   | _, Transfer.Fixed length -> Transfer.Fixed length
 
-(* The response to HEAD keeps the headers of the response to GET, framing
-   included (RFC 9110 9.3.2), but a client reads no body after it: the bytes of
-   one would be taken for the start of the next response on the connection. A
-   body delimited by the end of the connection (to an HTTP/1.0 client) is
-   announced with Connection: close, so that the server closes the connection
-   after the body (not after a response to HEAD, which has no body). *)
-let to_response_expert ~meth ~version t =
-  let module R = Cohttp_lwt_unix.Response in
-  let write_footer encoding oc =
-    (* Copied from [cohttp/response.ml]. *)
-    match encoding with
-    | Transfer.Chunked -> Lwt_io.write oc "0\r\n\r\n"
-    | Transfer.Fixed _ | Transfer.Unknown -> Lwt.return_unit
-  in
+let to_wire ~meth ~version t =
   let encoding = wire_encoding ~version t in
   let res = to_cohttp_response ~encoding t in
   let res =
@@ -455,12 +427,9 @@ let to_response_expert ~meth ~version t =
     | Transfer.Unknown | Transfer.Chunked | Transfer.Fixed _ -> res
   in
   ( res
-  , fun _ic oc ->
+  , fun write ->
       if sends_body ~meth t
-      then
-        let writer = R.make_body_writer ~flush:false res oc in
-        let* () = Body.write t.a_body (R.write_body writer) in
-        write_footer encoding oc
+      then Body.write t.a_body write
       else Body.release t.a_body )
 
 let response t = t.a_response

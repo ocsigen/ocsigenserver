@@ -44,7 +44,7 @@
  (name revproxy)
  (public_name ocsigenserver.ext.revproxy)
  (modules revproxy)
- (libraries ocsigenserver))
+ (libraries ocsigenserver navette-httpc navette-kit navette-lwt-ssl.httpc))
 
 (library
  (name rewritemod)

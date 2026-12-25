@@ -16,8 +16,8 @@ depends: [
   "conf-zlib"
   "conf-zstd"
   "conf-libev" {os != "win32"}
-  "cohttp-lwt-unix" {>= "6.0"}
-  "conduit-lwt-unix"
+  "cohttp" {>= "6.0"}
+  "cohttp-lwt" {>= "6.0"}
   "http"
   "cryptokit"
   "ipaddr" {>= "2.1"}
@@ -25,6 +25,10 @@ depends: [
   "lwt_react"
   "lwt_ssl"
   "magic-mime"
+  "navette-httpc"
+  "navette-httpd"
+  "navette-kit"
+  "navette-lwt-ssl"
   "ocamlfind"
   "re" {>= "1.11"}
   "react"
@@ -71,3 +75,18 @@ build: [
   ["dune" "build" "-p" name "-j" jobs]
 ]
 install:[make "install.files"]
+# Until navette is released. To remove before releasing Ocsigen Server.
+pin-depends: [
+  ["navette-kit.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-wire.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-httpc.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-httpd.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-lwt.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+  ["navette-lwt-ssl.dev"
+   "git+https://github.com/ocaml-sdks/navette.git#9abaee93ccb51c32dcb5ce2265c29eedcfd76fa7"]
+]

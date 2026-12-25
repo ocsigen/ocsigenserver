@@ -86,14 +86,14 @@ Content-Type has no boundary:
   200
 
 The name of a part is its name parameter, never its filename parameter, so a
-part with only a filename is a bad request, as is a Content-Disposition with
-an unterminated quote. The parameters may come in any order, with spaces
-around "=" and ";", in any case, quoted or not, and with a trailing ";":
+part with only a filename is a bad request. An unterminated quote is
+tolerated. The parameters may come in any order, with spaces around "=" and
+";", in any case, quoted or not, and with a trailing ";":
 
   $ raw '--B\r\nContent-Disposition: form-data; filename="a.txt"\r\n\r\nx\r\n--B--\r\n'
   400
   $ raw '--B\r\nContent-Disposition: form-data; name="f\r\n\r\nx\r\n--B--\r\n'
-  400
+  200
   $ fields () {
   >   printf %b "$1" | curl --unix-socket local.sock -s --data-binary @- \
   >     -H 'Content-Type: multipart/form-data; boundary=B' http://x/; }
@@ -104,15 +104,15 @@ around "=" and ";", in any case, quoted or not, and with a trailing ";":
   $ fields '--B\r\nContent-Disposition: form-data; name=field; filename=a.txt\r\n\r\nx\r\n--B--\r\n'
   field a.txt true
 
-In a quoted value, \" and \\ are escapes, as some clients send them; another
-backslash is kept (printf %b turns each \\ below into one backslash):
+In a quoted value with a \", \" and \\ are escapes, as some clients send
+them; another backslash is kept (printf %b turns each \\ below into one
+backslash):
 
   $ fields '--B\r\nContent-Disposition: form-data; name="f"; filename="a\\"b\\\\c\\d.txt"\r\n\r\nx\r\n--B--\r\n'
   f a"b\c\d.txt true
 
 Browsers do not escape backslashes, so a name or a file name that ends with
-one comes with a backslash before its closing quote. Read with escapes, the
-parameters are malformed, so they are read again with every backslash kept:
+one comes with a backslash before its closing quote. It is kept:
 
   $ fields '--B\r\nContent-Disposition: form-data; name="f"; filename="dir\\"\r\n\r\nx\r\n--B--\r\n'
   f dir\ true
@@ -123,16 +123,15 @@ parameters are malformed, so they are read again with every backslash kept:
 The reasons are logged:
 
   $ sed -n 's/.*Multipart body rejected: //p' server.log
-  a part has no Content-Disposition header
-  a part has no name in its Content-Disposition
-  a part has no Content-Disposition header
-  a part has a malformed header
-  the body or one of its parts ends too early
+  missing Content-Disposition in part
+  missing name in Content-Disposition
+  missing Content-Disposition in part
+  malformed multipart header line
+  opening multipart boundary not found
   its Content-Type has no boundary
   its boundary is empty
   its Content-Type has no boundary
   its boundary is longer than 70 characters
-  a part has no name in its Content-Disposition
-  a part has a malformed Content-Disposition
+  missing name in Content-Disposition
 
   $ stop_server $SERVER_PID

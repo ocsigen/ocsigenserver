@@ -623,11 +623,9 @@ let main config =
            in
            ignore (f () : 'a Lwt.t)
         );
-        (* Enforce the maximum number of simultaneous connections: conduit
-         throttles its accept loop (across all listening sockets, as file
-         descriptors are a global resource) while the number of active
-         connections exceeds this cap. Without this call the configured limit
-         would have no effect. *)
+        (* Enforce the maximum number of simultaneous connections: the
+         server stops accepting connections (on all the listening sockets, as
+         file descriptors are a global resource) once it has that many. *)
         let max_connections =
           max_number_of_connections
             ~sockets:
@@ -642,7 +640,6 @@ let main config =
               )
         in
         Config.set_max_number_of_connections_in_effect max_connections;
-        Conduit_lwt_server.set_max_active max_connections;
         (* The server is ready once all its sockets are open: the command of
            daemon mode then fails on a port already in use too. *)
         Lwt.all

@@ -188,7 +188,7 @@ v}
 
 The port on which the server is listening. You can have several [<port>]lines if you want to listen on several ports.
 
-[<port>] has one optional attribute called [protocol]. Its value may be either  [HTTP] (default) or [HTTPS] if you want to use HTTPS on that port. The default port is 80 for HTTP, and 443 for HTTPS.
+[<port>] has one optional attribute called [protocol]. Its value may be either  [HTTP] (default) or [HTTPS] if you want to use HTTPS on that port. The default port is 80 for HTTP, and 443 for HTTPS. Over HTTPS, the server speaks HTTP/2 with the clients that offer it, as browsers do, and HTTP/1.1 with the others.
 
 You can make the server bind on a specific address:
 
@@ -511,8 +511,8 @@ v}
 
 
 The maximum number of connections open at once, on all the ports together.
-Each listening socket counts as one connection while it waits for a new one,
-so the server is full slightly before this number. A port alone has two
+Each listening socket counts as one connection, the one it holds until there
+is room, so the server is full slightly before this number. A port alone has two
 sockets, one for IPv4 and one for IPv6; a port with an address has one.
 Example:
 
@@ -537,9 +537,9 @@ Ocsigen Server except on Windows): with its [select] engine, which handles
 
 When the server is full, it makes room for a new client by closing the
 connection that has waited the longest among those that their clients are not
-using: idle between two requests, without the start of a request, or with a TLS
-handshake not finished. The closing is logged at the [info] level. When all
-the connections are in use, new connections wait until others end.
+using, for one second at least: idle between two requests, without the start of
+a request, or with a TLS handshake not finished. When all the connections are
+in use, new connections wait until others end.
 
 Since a connection counts until it ends, the timeouts below matter: they keep
 clients that are slow, or pretend to be, from holding connections for ever. A
@@ -563,9 +563,8 @@ v}
 The timeout bounds how long the server waits for a client, in a way that
 depends on what the connection is waiting for:
 - the TLS handshake, and the headers of a request, must have arrived in full
-  within the timeout, counted from the opening of the connection (for the
-  headers, from the end of the handshake), or from the first byte of the
-  request after an idle period. A client that sends its request slowly, even
+  within the timeout, both together, counted from the opening of the
+  connection, or, for the next requests, from their first byte. A client that sends its request slowly, even
   one byte at a time ("Slowloris"), cannot hold a connection;
 - the body of a request must keep coming: each part of it must arrive within
   the timeout after the previous one, and it must also keep the minimum rate
@@ -576,11 +575,12 @@ depends on what the connection is waiting for:
   response or an Eliom comet request, which waits for an event, is not cut.
   Only the time spent waiting for the client counts.
 
-A connection that exceeds these bounds is closed without an answer, and the
-closing is logged at the [info] level with the address of the client. The
-server checks the bounds once a second, so a connection is closed up to two
-seconds after its bound, never before. A value of [0] disables the timeout,
-and the minimum rate of [<mindatarate>] with it.
+A connection that exceeds these bounds is closed without an answer, and this is
+logged at the [info] level with the address of the client, unless the client
+had sent nothing of a request. Over HTTP/2, only the request that is too slow
+is ended, if its headers had arrived. A value of [0] disables the timeout, and
+the minimum rate of [<mindatarate>] with it. When the configuration is reloaded,
+a new value applies to the connections opened from then on.
 
 [<servertimeout>] is accepted for compatibility, but has no effect, and a
 warning says so.
